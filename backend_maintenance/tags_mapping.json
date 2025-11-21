@@ -1,0 +1,9 @@
+{
+    "Date": "Timestamp",
+    "307II546": "current_intensity",
+    "307TI178B": "temperature_motor",
+    "307VI746B": "vibration_motor",
+    "307TI178A": "temperature_opposite",
+    "307VI746A": "vibration_opposite",
+    "307ZI717": "opening_flaps"
+}
