@@ -41,3 +41,4 @@ Maintenance prédictive/
 
 # Ignore other files/folders as needed
 # Add more patterns below as required
+.venv/

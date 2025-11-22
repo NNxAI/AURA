@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  # 1. Le service Base de Données
+  db:
+    image: postgres:15-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+
+  # 2. Ton Backend Django
+  web:
+    build: .
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    environment:
+      # Ces variables sont lues par settings.py
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+
+volumes:
+  postgres_data:
