@@ -25,56 +25,75 @@ except Exception as e:
     model = None
 
 # ==========================================
-# 2. FONCTION INTELLIGENTE (LLM)
+# 2. FONCTION INTELLIGENTE (OLLAMA LOCAL)
 # ==========================================
 def get_ai_advice(sensor_data, confidence, status_label):
     """
-    Appelle OpenAI, mais bascule sur une réponse SIMULÉE si le quota est dépassé (Erreur 429).
+    Appelle Ollama (Qwen 2.5) avec un style DIRECT et IMPÉRATIF.
     """
-    api_key = os.environ.get('OPENAI_API_KEY')
-    
-    # Définition des prompts (comme avant)
-    if status_label == "ANOMALY":
-        prompt = f"Expert Maintenance: ALERTE PANNE (Confiance {confidence}%). Données: {sensor_data}. Diagnostique et donne 3 actions."
-    else:
-        prompt = f"Eco-Coach: Machine stable. Données: {sensor_data}. Conseil optimisation énergétique ?"
+    OLLAMA_URL = "http://ollama:11434/v1"
+    MODEL_NAME = "qwen2.5:1.5b"
 
-    # Tentative d'appel réel
+    # 1. Formatage des données
+    intensite = sensor_data.get('current_intensity', 0)
+    temp_mot = sensor_data.get('temperature_motor', 0)
+    vib_mot = sensor_data.get('vibration_motor', 0)
+    volets = sensor_data.get('opening_flaps', 0)
+
+    formatted_data = (
+        f"- Température Moteur : {temp_mot}°C\n"
+        f"- Ouverture Volets : {volets}%\n"
+        f"- Vibration : {vib_mot} mm/s"
+    )
+
+    # 2. Construction du Prompt STRICT
+    if status_label == "ANOMALY":
+        content = f"""
+        Tu es un système d'alerte automatique.
+        Situation : PANNE DÉTECTÉE (Confiance {confidence}%).
+        Données :
+        {formatted_data}
+
+        CONSIGNES DE RÉPONSE :
+        - Ne dis PAS "Bonjour" ni "Voici".
+        - Sois télégraphique et urgent.
+        - Structure : [CAUSE PROBABLE] -> [ACTION 1] -> [ACTION 2].
+        """
+    else:
+        # Mode Eco-Coach : Optimisation Énergétique
+        content = f"""
+        Tu es un expert en efficacité énergétique industrielle.
+        Données actuelles :
+        {formatted_data}
+
+        RÈGLES MÉTIER :
+        - Les volets servent à refroidir. 
+        - Si Temp < 70°C et Volets > 80% => C'est de la SUR-VENTILATION (Gaspillage).
+        
+        CONSIGNES STRICTES :
+        1. Ne mets JAMAIS de guillemets "".
+        2. Ne dis pas "Bonjour".
+        3. Structure : [Constat Température] + [Critique Volets] + [Action Chiffrée].
+        4. Utilise le terme "énergie de ventilation".
+
+        Exemple de réponse attendue :
+        La température moteur est stable (65°C). Les volets sont inutilement ouverts à 100%, ce qui crée une sur-ventilation. Réduisez l'ouverture à 60% pour économiser l'énergie de ventilation.
+        """
+
     try:
-        if not api_key: raise Exception("Pas de clé API")
-            
-        client = OpenAI(api_key=api_key)
+        client = OpenAI(base_url=OLLAMA_URL, api_key="ollama")
+
         response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "Tu es un assistant industriel expert."},
-                {"role": "user", "content": prompt}
-            ],
-            max_tokens=200,
-            temperature=0.7
+            model=MODEL_NAME,
+            messages=[{"role": "user", "content": content}],
+            max_tokens=150,
+            temperature=0.1 # Température très basse = Robotique / Pas de créativité
         )
         return response.choices[0].message.content
 
     except Exception as e:
-        error_msg = str(e)
-        # Si c'est une erreur de quota (429) ou de clé, on génère une fausse réponse réaliste pour la démo
-        if "429" in error_msg or "quota" in error_msg or "key" in error_msg:
-            if status_label == "ANOMALY":
-                return (
-                    "🔴 DIAGNOSTIC IA (Simulé) : Surchauffe critique détectée sur l'axe moteur.\n"
-                    "Actions recommandées :\n"
-                    "1. Arrêt d'urgence immédiat.\n"
-                    "2. Vérifier la lubrification des roulements.\n"
-                    "3. Contrôler l'alignement de l'arbre."
-                )
-            else:
-                return (
-                    "🌿 CONSEIL ÉCO-COACH (Simulé) : Les paramètres sont nominaux.\n"
-                    "Optimisation : La température est basse, vous pouvez réduire l'ouverture des volets de 10% pour économiser l'énergie de ventilation."
-                )
-        
-        # Vraie erreur technique
-        return f"Erreur système IA : {error_msg}"
+        print(f"Erreur Ollama : {e}")
+        return "⚠️ IA non disponible (Vérifiez Docker)."
 
 # ==========================================
 # 3. API PREDICTION

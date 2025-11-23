@@ -21,6 +21,7 @@ services:
       - "8000:8000"
     depends_on:
       - db
+      - ollama 
     environment:
       # Ces variables sont lues par settings.py
       - DB_ENGINE=django.db.backends.postgresql
@@ -29,5 +30,16 @@ services:
       - POSTGRES_PASSWORD=aura_password
       - POSTGRES_HOST=db
       - OPENAI_API_KEY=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
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: backend_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: always
+
 volumes:
   postgres_data:
+  ollama_data:
