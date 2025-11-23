@@ -33,3 +33,4 @@ This is a starter repo for the AURA predictive maintenance prototype.
    ```bash
    streamlit run app/streamlit_app.py
    ```
+

@@ -9,6 +9,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
 from .serializers import SensorDataInputSerializer
+from rest_framework import viewsets
+from .models import MaintenancePersonnel
+from .serializers import PersonnelSerializer
 
 # ==========================================
 # 1. CHARGEMENT DES MODÈLES (Random Forest)
@@ -149,3 +152,13 @@ def predict_status_api(request):
             return Response({"error": str(e)}, status=500)
     
     return Response(serializer.errors, status=400)
+
+
+class PersonnelViewSet(viewsets.ModelViewSet):
+    """
+    API pour gérer l'équipe de maintenance.
+    Permet de : lister, ajouter, modifier et supprimer des techniciens.
+    """
+    queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
+    serializer_class = PersonnelSerializer
+    permission_classes = [IsAuthenticated] # Sécurité : il faut être connecté

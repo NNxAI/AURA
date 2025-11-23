@@ -41,3 +41,25 @@ class FailureEvent(models.Model):
 
     class Meta:
         ordering = ['-start_time']
+
+# core/models.py
+
+class MaintenancePersonnel(models.Model):
+    SPECIALIZATION_CHOICES = [
+        ('MECANIQUE', 'Mécanique'),
+        ('ELECTRIQUE', 'Électrique'),
+        ('HYDRAULIQUE', 'Hydraulique'),
+        ('AUTOMATISME', 'Automatisme'),
+        ('SUPERVISEUR', 'Superviseur'),
+    ]
+
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    specialization = models.CharField(max_length=50, choices=SPECIALIZATION_CHOICES)
+    phone_number = models.CharField(max_length=20)
+    email = models.EmailField(blank=True, null=True)
+    available = models.BooleanField(default=True)  # Utile pour savoir s'il peut intervenir
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.first_name} {self.last_name} ({self.specialization})"
