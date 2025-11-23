@@ -1,0 +1,142 @@
+// API Configuration and Service Layer
+// Last updated: 2025-11-23 22:34:00 - Fixed DELETE 204 handling
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+
+// Helper function for making API calls
+async function fetchAPI(endpoint: string, options: RequestInit = {}) {
+  const url = `${API_BASE_URL}${endpoint}`;
+
+  const config: RequestInit = {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  };
+
+  try {
+    const response = await fetch(url, config);
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: 'Network error' }));
+      throw new Error(error.detail || `HTTP error! status: ${response.status}`);
+    }
+
+    // Handle 204 No Content (DELETE responses)
+    if (response.status === 204 || response.headers.get('content-length') === '0') {
+      return null;
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('API Error:', error);
+    throw error;
+  }
+}
+
+// Prediction API
+export interface PredictionRequest {
+  current_intensity: number;
+  temperature_motor: number;
+  vibration_motor: number;
+  temperature_opposite: number;
+  vibration_opposite: number;
+  opening_flaps: number;
+}
+
+export interface PredictionResponse {
+  status: 'NORMAL' | 'ANOMALY';
+  confidence: string;
+  alert: boolean;
+  ai_diagnosis: string;
+}
+
+export async function predictStatus(data: PredictionRequest): Promise<PredictionResponse> {
+  return fetchAPI('/predict/', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+// Personnel API
+export interface Technician {
+  id?: number;
+  first_name: string;
+  last_name: string;
+  specialization: 'MECANIQUE' | 'ELECTRIQUE' | 'HYDRAULIQUE' | 'AUTOMATISME' | 'SUPERVISEUR';
+  phone_number: string;
+  email?: string;
+  available?: boolean;
+  created_at?: string;
+}
+
+export async function getTechnicians(): Promise<Technician[]> {
+  return fetchAPI('/team/');
+}
+
+export async function createTechnician(data: Technician): Promise<Technician> {
+  return fetchAPI('/team/', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateTechnician(id: number, data: Partial<Technician>): Promise<Technician> {
+  return fetchAPI(`/team/${id}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteTechnician(id: number): Promise<void> {
+  console.log(`Attempting to delete technician with ID: ${id}`);
+  try {
+    const response = await fetchAPI(`/team/${id}/`, {
+      method: 'DELETE',
+    });
+    console.log(`Successfully deleted technician ${id}`, response);
+    return response;
+  } catch (error) {
+    console.error(`Failed to delete technician ${id}:`, error);
+    throw error;
+  }
+}
+
+// Alert API
+export interface AlertLog {
+  id?: number;
+  asset_id: string;
+  timestamp?: string;
+  temperature: number;
+  vibration: number;
+  severity: 'Critical' | 'Warning' | 'Optimal';
+}
+
+export async function getAlerts(): Promise<AlertLog[]> {
+  return fetchAPI('/alerts/');
+}
+
+export async function createAlert(data: AlertLog): Promise<AlertLog> {
+  return fetchAPI('/alerts/', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteAlert(id: number): Promise<void> {
+  return fetchAPI(`/alerts/${id}/`, {
+    method: 'DELETE',
+  });
+}
+
+export default {
+  predictStatus,
+  getTechnicians,
+  createTechnician,
+  updateTechnician,
+  deleteTechnician,
+  getAlerts,
+  createAlert,
+  deleteAlert,
+};

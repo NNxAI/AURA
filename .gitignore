@@ -35,6 +35,43 @@ models/
 # Ignore reports and slides
 reports/
 slides/
+# .gitignore for AURA project
+# Ignore Python environment files
+*.env
+.env*
+
+# Ignore Python cache and compiled files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Ignore Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Ignore SQLite database
+*.sqlite3
+
+# Ignore VS Code settings
+.vscode/
+
+# Ignore system files
+.DS_Store
+Thumbs.db
+
+# Ignore logs
+*.log
+
+# Ignore data files
+*.csv
+*.txt
+
+# Ignore models
+models/
+
+# Ignore reports and slides
+reports/
+slides/
 
 # Ignore maintenance predictive data
 Maintenance prédictive/
@@ -42,3 +79,12 @@ Maintenance prédictive/
 # Ignore other files/folders as needed
 # Add more patterns below as required
 .venv/
+venv/
+env/
+node_modules/
+dist/
+build/
+.idea/
+*.swp
+*.swo
+.DS_Store

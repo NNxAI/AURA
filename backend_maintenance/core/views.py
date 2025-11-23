@@ -8,10 +8,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
-from .serializers import SensorDataInputSerializer
+from .serializers import SensorDataInputSerializer, AlertLogSerializer
 from rest_framework import viewsets
-from .models import MaintenancePersonnel
+from .models import MaintenancePersonnel, AlertLog
 from .serializers import PersonnelSerializer
+
 
 # ==========================================
 # 1. CHARGEMENT DES MODÈLES (Random Forest)
@@ -103,7 +104,6 @@ def get_ai_advice(sensor_data, confidence, status_label):
 # ==========================================
 @swagger_auto_schema(method='post', request_body=SensorDataInputSerializer)
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
 def predict_status_api(request):
     
     # Vérif si modèle chargé
@@ -161,4 +161,12 @@ class PersonnelViewSet(viewsets.ModelViewSet):
     """
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    permission_classes = [IsAuthenticated] # Sécurité : il faut être connecté
+
+
+class AlertLogViewSet(viewsets.ModelViewSet):
+    """
+    API pour gérer les alertes système.
+    Permet de : lister, ajouter, modifier et supprimer des alertes.
+    """
+    queryset = AlertLog.objects.all().order_by('-timestamp')
+    serializer_class = AlertLogSerializer
