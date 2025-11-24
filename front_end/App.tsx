@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
@@ -122,11 +121,42 @@ const AppContent = () => {
           </div>
 
           {/* Footer */}
-          <footer className="mt-12 py-6 text-center text-sm text-slate-400 dark:text-slate-500 border-t border-slate-200 dark:border-slate-800/50 shrink-0">
-            <p>
-              &copy; {new Date().getFullYear()} <span className="font-bold text-ocp-green">OCP Group</span>. 
-              {t.common.appName}
-            </p>
+          <footer className="mt-12 py-6 border-t border-slate-200 dark:border-slate-800/50 shrink-0 transition-colors duration-300 pr-0 md:pr-20">
+            <div className="flex flex-col lg:flex-row items-center justify-between gap-4 text-xs">
+              
+              {/* Left: Product Identity */}
+              <div className="text-slate-500 dark:text-slate-400 text-center lg:text-left">
+                <span className="whitespace-nowrap">
+                  &copy; 2025 <span className="font-black text-slate-700 dark:text-slate-200 tracking-wide">AURA</span>
+                </span>
+                <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-600">|</span>
+                {/* Added 'block sm:inline mt-1 sm:mt-0' to force new line on mobile, same line on desktop */}
+                <span className="font-medium block sm:inline mt-1 sm:mt-0">
+                  Anomaly Understanding & Risk Assessment
+                </span>
+              </div>
+
+              {/* Right: Team & Tech Credit */}
+              <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
+                
+                {/* Tech Stack Tag */}
+                <div className="flex items-center gap-1.5 text-slate-400 dark:text-slate-500">
+                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+                  <span>Powered by Predictive AI</span>
+                </div>
+
+                {/* Team Badge */}
+                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <span className="text-slate-500 dark:text-slate-400">Built by</span>
+                  <span className="font-black text-transparent bg-clip-text bg-gradient-to-r from-[#db2777] to-[#9d174d] tracking-tight">
+                    NNxAI
+                  </span>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 ml-0.5">(Neural NexAI)</span>
+                </div>
+
+              </div>
+              
+            </div>
           </footer>
           
         </div>

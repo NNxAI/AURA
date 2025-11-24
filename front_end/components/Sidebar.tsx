@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { LayoutDashboard, Activity, AlertTriangle, X, Settings, Users, BookOpen } from 'lucide-react';
@@ -13,7 +12,6 @@ interface SidebarProps {
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
   const t = TRANSLATIONS[language].sidebar;
-  const common = TRANSLATIONS[language].common;
 
   const activeClass = "bg-ocp-green text-white shadow-md";
   const inactiveClass = "text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-white/10 dark:hover:text-white";
@@ -31,31 +29,37 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
       `}
     >
       {/* Brand Header */}
-      <div className="h-20 flex items-center px-6 border-b border-slate-100 dark:border-slate-700/50 shrink-0">
-        <div className="flex items-center gap-3">
-           <div className="w-8 h-8 bg-ocp-green rounded-lg flex items-center justify-center text-white font-bold text-lg shadow-sm">
-             A
-           </div>
-           <div>
-             <h1 className="font-bold text-lg text-slate-900 dark:text-white leading-none">AURA</h1>
-             <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium tracking-wide uppercase mt-1">{common.appName}</p>
-           </div>
-        </div>
+      <div className="py-6 px-2 border-b border-slate-100 dark:border-slate-700/50 shrink-0 bg-white dark:bg-[#1a2035] relative flex flex-col items-center justify-center">
+        
+        {/* Mobile Close Button */}
         <button 
           onClick={onClose} 
-          className="md:hidden ml-auto text-slate-400 hover:text-slate-600"
+          className="md:hidden absolute top-2 right-2 text-slate-400 hover:text-slate-600 p-2"
         >
           <X size={24} />
         </button>
+
+        <NavLink to="/" onClick={onClose} className="flex flex-col items-center w-full group">
+          {/* Logo Image */}
+          <img 
+            src="/logo.png" 
+            alt="OCP AURA Logo" 
+            className="w-full max-w-[200px] h-auto object-contain mb-0" 
+          />
+          
+          {/* Slogan */}
+          <div className="text-center leading-none whitespace-nowrap -mt-1">
+            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tracking-tight">
+              Anomaly Understanding & Risk Assessment
+            </p>
+          </div>
+        </NavLink>
       </div>
 
       {/* Navigation Links */}
       <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
         
-        <div className="px-4 mb-2 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-          {t.mainMenu}
-        </div>
-
+        {/* Main Navigation Items */}
         <NavLink 
           to="/" 
           onClick={onClose}
@@ -83,10 +87,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
           <span>{t.alerts}</span>
         </NavLink>
 
-        <div className="px-4 mt-8 mb-2 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-          {t.management}
-        </div>
-
+        {/* Management Items */}
         <NavLink 
           to="/hr" 
           onClick={onClose}
