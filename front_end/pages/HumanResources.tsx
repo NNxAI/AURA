@@ -43,13 +43,6 @@ const HumanResources = () => {
         setFilteredTechnicians(transformed);
       } catch (error) {
         console.error('Failed to fetch technicians:', error);
-        // Fallback to mock data
-        const mockData = [
-          { id: '1', name: 'Ahmed Benali', role: 'ELECTRIQUE', phone: '+212 600-123456' },
-          { id: '2', name: 'Sarah Idrissi', role: 'MECANIQUE', phone: '+212 611-987654' },
-        ];
-        setTechnicians(mockData);
-        setFilteredTechnicians(mockData);
       } finally {
         setLoading(false);
       }
