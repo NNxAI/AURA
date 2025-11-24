@@ -1,0 +1,10 @@
+pandas
+numpy
+scikit-learn
+joblib
+Django
+djangorestframework
+drf-yasg
+psycopg2-binary
+openai
+openpyxl
