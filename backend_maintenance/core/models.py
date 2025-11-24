@@ -63,23 +63,3 @@ class MaintenancePersonnel(models.Model):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.specialization})"
-
-
-class AlertLog(models.Model):
-    SEVERITY_CHOICES = [
-        ('Critical', 'Critical'),
-        ('Warning', 'Warning'),
-        ('Optimal', 'Optimal'),
-    ]
-    
-    asset_id = models.CharField(max_length=100, verbose_name="Asset ID")
-    timestamp = models.DateTimeField(auto_now_add=True)
-    temperature = models.FloatField(verbose_name="Temperature (°C)")
-    vibration = models.FloatField(verbose_name="Vibration Level")
-    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default='Optimal')
-    
-    class Meta:
-        ordering = ['-timestamp']
-    
-    def __str__(self):
-        return f"{self.asset_id} - {self.severity} at {self.timestamp}"

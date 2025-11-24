@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # 1. Le service Base de Données
   db:
@@ -29,7 +27,6 @@ services:
       - POSTGRES_USER=aura_user
       - POSTGRES_PASSWORD=aura_password
       - POSTGRES_HOST=db
-      - OPENAI_API_KEY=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
 
   ollama:
     image: ollama/ollama:latest
