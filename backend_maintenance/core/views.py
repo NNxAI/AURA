@@ -1,3 +1,4 @@
+from .models import TrainingFeedback 
 import os
 import joblib
 import numpy as np
@@ -79,8 +80,7 @@ def get_ai_advice(sensor_data, confidence, status_label):
         3. Structure : [Constat Température] + [Critique Volets] + [Action Chiffrée].
         4. Utilise le terme "énergie de ventilation".
 
-        Exemple de réponse attendue :
-        La température moteur est stable (65°C). Les volets sont inutilement ouverts à 100%, ce qui crée une sur-ventilation. Réduisez l'ouverture à 60% pour économiser l'énergie de ventilation.
+        
         """
 
     try:
@@ -153,6 +153,38 @@ def predict_status_api(request):
     
     return Response(serializer.errors, status=400)
 
+
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def submit_feedback_api(request):
+    """
+    API appelée par le Dashboard quand l'utilisateur corrige le ML.
+    Reçoit: { features: {...}, label: 'MECANIQUE', comment: '...' }
+    """
+    data = request.data
+    
+    try:
+        # On extrait les données capteurs envoyées par le front
+        features = data.get('features', {})
+        
+        TrainingFeedback.objects.create(
+            current_intensity=features.get('current_intensity', 0),
+            temperature_motor=features.get('temperature_motor', 0),
+            vibration_motor=features.get('vibration_motor', 0),
+            temperature_opposite=features.get('temperature_opposite', 0),
+            vibration_opposite=features.get('vibration_opposite', 0),
+            opening_flaps=features.get('opening_flaps', 0),
+            
+            corrected_label=data.get('real_label', 'NORMAL'), # La correction
+            expert_comment=data.get('comment', '')
+        )
+        
+        return Response({"message": "Feedback enregistré pour le futur entraînement !"}, status=200)
+
+    except Exception as e:
+        return Response({"error": str(e)}, status=400)
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     """

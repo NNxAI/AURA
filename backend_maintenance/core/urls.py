@@ -1,41 +1,16 @@
-# from django.urls import path
-# from rest_framework import permissions
-# from drf_yasg.views import get_schema_view
-# from drf_yasg import openapi
-
-# # CORRECTION ICI : On enlève ', dashboard' car tu ne l'as pas créé
-# from .views import predict_status_api 
-
-# schema_view = get_schema_view(
-#    openapi.Info(
-#       title="AURA API",
-#       default_version='v1',
-#       description="Documentation de l'API AURA",
-#    ),
-#    public=True,
-#    permission_classes=(permissions.AllowAny,),
-# )
-
-# urlpatterns = [
-#     # Ton API
-#     path('api/predict/', predict_status_api, name='predict'),
-    
-#     # La Documentation Swagger
-#     path('swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
-# ]
-
-from django.urls import path, include
+from django.urls import path
 from rest_framework.routers import DefaultRouter
-from .views import predict_status_api, PersonnelViewSet
+# On importe la nouvelle vue submit_feedback_api
+from .views import predict_status_api, PersonnelViewSet, submit_feedback_api
 
-# Création du routeur pour l'équipe (CRUD automatique)
 router = DefaultRouter()
-router.register(r'team', PersonnelViewSet, basename='team')
+router.register(r'personnel', PersonnelViewSet)
 
 urlpatterns = [
-    # Route IA
-    path('predict/', predict_status_api, name='predict_status'),
+    # L'IA qui prédit
+    path('predict/', predict_status_api, name='predict'),
+    
+    # LE NOUVEAU LIEN pour le feedback (Celui qu'il te manquait)
+    path('feedback/', submit_feedback_api, name='feedback'),
 
-    # Routes Équipe (incluses via le routeur)
-    path('', include(router.urls)),
-]
+] + router.urls

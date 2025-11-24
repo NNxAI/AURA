@@ -1,8 +1,9 @@
 from django.contrib import admin
-from .models import SensorData, FailureEvent, MaintenancePersonnel  # <--- AJOUT DE L'IMPORT ICI
+# J'ai ajouté TrainingFeedback dans les imports 👇
+from .models import SensorData, FailureEvent, MaintenancePersonnel, TrainingFeedback
 
 # ==========================================
-# 1. VOS TABLES EXISTANTES (Ne pas toucher)
+# 1. DONNÉES CAPTEURS (Historique)
 # ==========================================
 @admin.register(SensorData)
 class SensorDataAdmin(admin.ModelAdmin):
@@ -17,21 +18,37 @@ class SensorDataAdmin(admin.ModelAdmin):
     list_filter = ('timestamp',)
     search_fields = ('timestamp',)
 
+# ==========================================
+# 2. GESTION DES PANNES
+# ==========================================
 @admin.register(FailureEvent)
 class FailureEventAdmin(admin.ModelAdmin):
     list_display = ('failure_type', 'start_time', 'end_time', 'description')
     list_filter = ('failure_type', 'start_time')
 
 # ==========================================
-# 2. NOUVELLE TABLE : ÉQUIPE MAINTENANCE
+# 3. ÉQUIPE MAINTENANCE
 # ==========================================
 @admin.register(MaintenancePersonnel)
 class PersonnelAdmin(admin.ModelAdmin):
-    # Les colonnes que vous verrez dans le tableau
     list_display = ('first_name', 'last_name', 'specialization', 'phone_number', 'email', 'available')
-    
-    # Les filtres sur la droite (très pratique !)
     list_filter = ('specialization', 'available')
-    
-    # La barre de recherche en haut
     search_fields = ('first_name', 'last_name', 'email')
+
+# ==========================================
+# 4. FEEDBACK UTILISATEUR (NOUVEAU)
+# ==========================================
+@admin.register(TrainingFeedback)
+class TrainingFeedbackAdmin(admin.ModelAdmin):
+    """
+    Permet de voir les corrections envoyées par le Dashboard.
+    C'est ici que tu verras les données qui serviront au ré-entraînement.
+    """
+    # On affiche la date, le label corrigé (la vérité) et le commentaire
+    list_display = ('created_at', 'corrected_label', 'expert_comment')
+    
+    # Filtres utiles pour voir combien de "MECANIQUE" ont été signalés par exemple
+    list_filter = ('corrected_label', 'created_at')
+    
+    # Recherche par commentaire
+    search_fields = ('expert_comment', 'corrected_label')
