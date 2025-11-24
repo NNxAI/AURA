@@ -1,0 +1,635 @@
+
+import React, { useState, useRef, useEffect } from 'react';
+import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square } from 'lucide-react';
+import { getTechnicians, createTechnician, updateTechnician, deleteTechnician, Technician as APITechnician } from '../utils/api';
+
+interface Technician {
+  id: string;
+  name: string;
+  role: string;
+  phone: string;
+}
+
+const HumanResources = () => {
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Fetch technicians from backend
+  const [technicians, setTechnicians] = useState<Technician[]>([]);
+  const [filteredTechnicians, setFilteredTechnicians] = useState<Technician[]>([]);
+
+  // Search and filter states
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+
+  // Multi-select states
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectAll, setSelectAll] = useState(false);
+
+  useEffect(() => {
+    const fetchTechnicians = async () => {
+      try {
+        const data = await getTechnicians();
+        // Transform API data to component format
+        const transformed: Technician[] = data.map((tech) => ({
+          id: tech.id?.toString() || 'N/A',
+          name: `${tech.first_name} ${tech.last_name}`,
+          role: tech.specialization,
+          phone: tech.phone_number,
+        }));
+        setTechnicians(transformed);
+        setFilteredTechnicians(transformed);
+      } catch (error) {
+        console.error('Failed to fetch technicians:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTechnicians();
+  }, []);
+
+  // Apply search and filter
+  useEffect(() => {
+    let result = [...technicians];
+
+    // Apply search filter
+    if (searchQuery.trim()) {
+      result = result.filter(tech =>
+        tech.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        tech.phone.includes(searchQuery)
+      );
+    }
+
+    // Apply role filter
+    if (roleFilter !== 'all') {
+      result = result.filter(tech => tech.role === roleFilter);
+    }
+
+    setFilteredTechnicians(result);
+    setSelectedIds(new Set()); // Clear selection when filter changes
+    setSelectAll(false);
+  }, [searchQuery, roleFilter, technicians]);
+
+  // Get unique roles for filter dropdown
+  const uniqueRoles = Array.from(new Set(technicians.map(t => t.role)));
+
+  // --- Multi-select handlers ---
+  const handleSelectAll = () => {
+    if (selectAll) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredTechnicians.map(t => t.id)));
+    }
+    setSelectAll(!selectAll);
+  };
+
+  const handleSelectOne = (id: string) => {
+    const newSelected = new Set(selectedIds);
+    if (newSelected.has(id)) {
+      newSelected.delete(id);
+    } else {
+      newSelected.add(id);
+    }
+    setSelectedIds(newSelected);
+    setSelectAll(newSelected.size === filteredTechnicians.length && filteredTechnicians.length > 0);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+
+    const count = selectedIds.size;
+    if (!window.confirm(`Are you sure you want to delete ${count} technician${count > 1 ? 's' : ''}?`)) {
+      return;
+    }
+
+    try {
+      // Delete all selected technicians - IDs are already numbers from the API
+      await Promise.all(
+        Array.from(selectedIds).map(id => {
+          const numId = parseInt(id);
+          if (isNaN(numId)) {
+            console.warn(`Skipping invalid ID: ${id}`);
+            return Promise.resolve();
+          }
+          return deleteTechnician(numId);
+        })
+      );
+
+      // Refresh the list
+      const data = await getTechnicians();
+      const transformed: Technician[] = data.map((tech) => ({
+        id: tech.id?.toString() || 'N/A',
+        name: `${tech.first_name} ${tech.last_name}`,
+        role: tech.specialization,
+        phone: tech.phone_number,
+      }));
+      setTechnicians(transformed);
+      setSelectedIds(new Set());
+      setSelectAll(false);
+      alert(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
+    } catch (error) {
+      console.error('Failed to delete technicians:', error);
+      alert('Failed to delete some technicians. Please try again.');
+    }
+  };
+
+  // --- CSV Upload Logic ---
+  const handleFileUpload = async (file: File) => {
+    if (!file) return;
+
+    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
+      alert('Please upload a valid CSV file.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const text = e.target?.result as string;
+      if (!text) return;
+
+      const lines = text.split('\n');
+      const promises = [];
+      let successCount = 0;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line.trim()) continue;
+
+        // Handle both comma and semicolon delimiters
+        const delimiter = line.includes(';') ? ';' : ',';
+        const cols = line.split(delimiter).map(c => c.trim());
+
+        // Skip header row
+        if (i === 0 && (cols[0].toLowerCase().includes('name') || cols[0].toLowerCase().includes('nom'))) continue;
+
+        if (cols.length >= 3) {
+          const nameParts = cols[0].split(' ');
+          const firstName = nameParts[0];
+          const lastName = nameParts.slice(1).join(' ') || 'Unknown';
+
+          // Map common role names to backend enums
+          let role = cols[1].toUpperCase();
+          if (role.includes('MECH') || role.includes('MÉC')) role = 'MECANIQUE';
+          else if (role.includes('ELEC')) role = 'ELECTRIQUE';
+          else if (role.includes('HYDR')) role = 'HYDRAULIQUE';
+          else if (role.includes('AUTO')) role = 'AUTOMATISME';
+          else if (role.includes('SUPER') || role.includes('CHEF')) role = 'SUPERVISEUR';
+
+          // Default to MECANIQUE if unknown, to prevent failure
+          const validRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
+          if (!validRoles.includes(role)) {
+            console.warn(`Unknown role "${cols[1]}", defaulting to MECANIQUE`);
+            role = 'MECANIQUE';
+          }
+
+          const techData = {
+            first_name: firstName,
+            last_name: lastName,
+            specialization: role as any,
+            phone_number: cols[2],
+            email: `${firstName.toLowerCase()}.${lastName.toLowerCase().replace(/\s+/g, '')}@ocp.ma`,
+            available: true
+          };
+
+          promises.push(
+            createTechnician(techData)
+              .then(() => successCount++)
+              .catch(err => {
+                console.error(`Failed to add ${firstName} ${lastName}:`, err);
+                return Promise.reject(err);
+              })
+          );
+        }
+      }
+
+      if (promises.length > 0) {
+        setLoading(true);
+        const results = await Promise.allSettled(promises);
+        const failures = results.filter(r => r.status === 'rejected').length;
+
+        // Refresh list from backend
+        const data = await getTechnicians();
+        const transformed: Technician[] = data.map((tech) => ({
+          id: tech.id?.toString() || 'N/A',
+          name: `${tech.first_name} ${tech.last_name}`,
+          role: tech.specialization,
+          phone: tech.phone_number,
+        }));
+        setTechnicians(transformed);
+        setLoading(false);
+
+        if (failures > 0) {
+          alert(`Imported ${successCount} technicians. ${failures} failed. Check console for details.`);
+        } else {
+          alert(`Successfully imported ${successCount} technicians to the database.`);
+        }
+      } else {
+        alert('No valid data found. Please ensure CSV format is: Name, Role, Phone');
+      }
+    };
+
+    reader.readAsText(file);
+  };
+
+  const onDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const onDragLeave = () => {
+    setIsDragging(false);
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFileUpload(e.dataTransfer.files[0]);
+      e.dataTransfer.clearData();
+    }
+  };
+
+  const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      handleFileUpload(e.target.files[0]);
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleDelete = async (id: string) => {
+    if (window.confirm('Are you sure you want to remove this technician?')) {
+      try {
+        const numId = parseInt(id);
+        if (isNaN(numId)) {
+          alert('Invalid technician ID. Cannot delete.');
+          return;
+        }
+        await deleteTechnician(numId);
+        setTechnicians(prev => prev.filter(t => t.id !== id));
+        alert('Technician deleted successfully');
+      } catch (error) {
+        console.error('Failed to delete technician:', error);
+        alert('Failed to delete technician. Please try again.');
+      }
+    }
+  };
+
+  const handleEdit = (id: string) => {
+    const tech = technicians.find(t => t.id === id);
+    if (!tech) return;
+
+    const newName = window.prompt("Update Technician Name:", tech.name);
+    if (newName === null) return;
+
+    const newRole = window.prompt("Update Role:", tech.role);
+    if (newRole === null) return;
+
+    const newPhone = window.prompt("Update Phone Number:", tech.phone);
+    if (newPhone === null) return;
+
+    setTechnicians(prev => prev.map(t =>
+      t.id === id
+        ? { ...t, name: newName || t.name, role: newRole || t.role, phone: newPhone || t.phone }
+        : t
+    ));
+  };
+
+  // --- Manual Add Logic ---
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newTech, setNewTech] = useState({
+    firstName: '',
+    lastName: '',
+    role: 'MECANIQUE',
+    phone: '',
+    email: ''
+  });
+
+  const handleAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTech.firstName || !newTech.lastName || !newTech.phone) {
+      alert('Please fill in all required fields');
+      return;
+    }
+
+    try {
+      await createTechnician({
+        first_name: newTech.firstName,
+        last_name: newTech.lastName,
+        specialization: newTech.role as any,
+        phone_number: newTech.phone,
+        email: newTech.email || `${newTech.firstName.toLowerCase()}.${newTech.lastName.toLowerCase()}@ocp.ma`,
+        available: true
+      });
+
+      // Refresh list
+      const data = await getTechnicians();
+      const transformed: Technician[] = data.map((tech) => ({
+        id: tech.id?.toString() || 'N/A',
+        name: `${tech.first_name} ${tech.last_name}`,
+        role: tech.specialization,
+        phone: tech.phone_number,
+      }));
+      setTechnicians(transformed);
+
+      setShowAddModal(false);
+      setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '' });
+      alert('Technician added successfully!');
+    } catch (error) {
+      console.error('Failed to add technician:', error);
+      alert('Failed to add technician. Please try again.');
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-8 animate-fade-in pb-10">
+
+      {/* Header */}
+      <div className="flex justify-between items-end">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Human Resources</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Manage field technicians and shift schedules.</p>
+        </div>
+        <button
+          onClick={() => setShowAddModal(true)}
+          className="px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm transition-all flex items-center gap-2"
+        >
+          <Users size={18} /> Add Technician
+        </button>
+      </div>
+
+      {/* Section A: Upload Zone */}
+      <div
+        className={`
+          border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center text-center transition-all cursor-pointer relative
+          ${isDragging
+            ? 'border-ocp-green bg-green-50 dark:bg-green-900/10 scale-[1.01]'
+            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-ocp-cardDark hover:bg-slate-50 dark:hover:bg-slate-800/50'
+          }
+        `}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <input
+          type="file"
+          ref={fileInputRef}
+          className="hidden"
+          accept=".csv"
+          onChange={onFileSelect}
+        />
+
+        <div className="p-4 bg-slate-100 dark:bg-slate-800 rounded-full mb-4 text-ocp-green">
+          <UploadCloud size={32} />
+        </div>
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technician Roster</h3>
+        <p className="text-slate-500 dark:text-slate-400 mt-1 mb-4 max-w-sm text-sm">
+          Drag & Drop a CSV file here, or click to browse.<br />
+          <span className="text-xs text-slate-400">(Format: Name, Role, Phone)</span>
+        </p>
+        <button className="px-5 py-2 bg-ocp-green hover:bg-green-700 text-white text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-2 pointer-events-none">
+          <FileUp size={16} /> Select File
+        </button>
+      </div>
+
+      {/* Section B: Technician Table */}
+      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
+
+        {/* Table Toolbar */}
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
+          <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
+            <Users size={18} /> Active Technicians ({filteredTechnicians.length})
+          </h3>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:flex-none">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+              <input
+                type="text"
+                placeholder="Search name or phone..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ocp-green/50 w-full"
+              />
+            </div>
+            <div className="relative">
+              <button
+                onClick={() => setShowFilterDropdown(!showFilterDropdown)}
+                className="p-2 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1"
+              >
+                <Filter size={16} />
+                {roleFilter !== 'all' && <span className="w-2 h-2 bg-ocp-green rounded-full"></span>}
+              </button>
+              {showFilterDropdown && (
+                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10">
+                  <div className="p-2">
+                    <button
+                      onClick={() => { setRoleFilter('all'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${roleFilter === 'all' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      All Roles
+                    </button>
+                    {uniqueRoles.map(role => (
+                      <button
+                        key={role}
+                        onClick={() => { setRoleFilter(role); setShowFilterDropdown(false); }}
+                        className={`w-full text-left px-3 py-2 rounded text-sm ${roleFilter === role ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                      >
+                        {role}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bulk Actions Bar */}
+        {selectedIds.size > 0 && (
+          <div className="px-6 py-3 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800 flex items-center justify-between">
+            <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
+              {selectedIds.size} technician{selectedIds.size > 1 ? 's' : ''} selected
+            </span>
+            <button
+              onClick={handleBulkDelete}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg transition-colors flex items-center gap-2"
+            >
+              <Trash2 size={16} /> Delete Selected
+            </button>
+          </div>
+        )}
+
+        {/* Table Content */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50/50 dark:bg-slate-800/30 text-slate-500 dark:text-slate-400 font-medium border-b border-slate-100 dark:border-slate-700">
+              <tr>
+                <th className="px-6 py-4 w-12">
+                  <button onClick={handleSelectAll} className="text-slate-600 dark:text-slate-300">
+                    {selectAll ? <CheckSquare size={18} /> : <Square size={18} />}
+                  </button>
+                </th>
+                <th className="px-6 py-4">Technician Name</th>
+                <th className="px-6 py-4">Role</th>
+                <th className="px-6 py-4">Phone Number</th>
+                <th className="px-6 py-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50 dark:divide-slate-700/30">
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                    Loading technicians...
+                  </td>
+                </tr>
+              ) : filteredTechnicians.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                    {searchQuery || roleFilter !== 'all'
+                      ? 'No technicians match your search criteria.'
+                      : 'No technicians found. Add one manually or upload a CSV.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredTechnicians.map((tech) => (
+                  <tr key={tech.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group">
+                    <td className="px-6 py-4">
+                      <button onClick={() => handleSelectOne(tech.id)} className="text-slate-600 dark:text-slate-300">
+                        {selectedIds.has(tech.id) ? <CheckSquare size={18} className="text-ocp-green" /> : <Square size={18} />}
+                      </button>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-600 dark:text-slate-300">
+                          {tech.name.charAt(0)}
+                        </div>
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{tech.name}</p>
+                          <p className="text-xs text-slate-400">ID: {tech.id.length > 8 ? 'EXT-CSV' : tech.id}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700">
+                        <BadgeCheck size={12} className="text-ocp-green" /> {tech.role}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono">
+                      <div className="flex items-center gap-2">
+                        <Phone size={14} className="text-slate-400" /> {tech.phone}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleEdit(tech.id)}
+                          className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
+                          title="Modify Details"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(tech.id)}
+                          className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                          title="Remove Technician"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add Technician Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add New Technician</h3>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleAddSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 mb-1">First Name</label>
+                  <input
+                    type="text"
+                    required
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={newTech.firstName}
+                    onChange={e => setNewTech({ ...newTech, firstName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 mb-1">Last Name</label>
+                  <input
+                    type="text"
+                    required
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={newTech.lastName}
+                    onChange={e => setNewTech({ ...newTech, lastName: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
+                <select
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={newTech.role}
+                  onChange={e => setNewTech({ ...newTech, role: e.target.value })}
+                >
+                  <option value="MECANIQUE">MECANIQUE</option>
+                  <option value="ELECTRIQUE">ELECTRIQUE</option>
+                  <option value="HYDRAULIQUE">HYDRAULIQUE</option>
+                  <option value="AUTOMATISME">AUTOMATISME</option>
+                  <option value="SUPERVISEUR">SUPERVISEUR</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Phone Number</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="+212 6..."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={newTech.phone}
+                  onChange={e => setNewTech({ ...newTech, phone: e.target.value })}
+                />
+              </div>
+
+              <div className="pt-4 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="flex-1 px-4 py-2 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm"
+                >
+                  Save Technician
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default HumanResources;
