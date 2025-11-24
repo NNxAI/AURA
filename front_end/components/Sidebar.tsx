@@ -40,14 +40,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
         </button>
 
         <NavLink to="/" onClick={onClose} className="flex flex-col items-center w-full group">
-          {/* Logo Image - Removed bottom margin */}
+          {/* Logo Image */}
           <img 
             src="/logo.png" 
             alt="OCP AURA Logo" 
             className="w-full max-w-[200px] h-auto object-contain mb-0" 
           />
           
-          {/* Slogan - Single line, No Pink, Tighter spacing (-mt-1) */}
+          {/* Slogan */}
           <div className="text-center leading-none whitespace-nowrap -mt-1">
             <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tracking-tight">
               Anomaly Understanding & Risk Assessment
@@ -59,10 +59,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
       {/* Navigation Links */}
       <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
         
-        <div className="px-4 mb-2 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-          {t.mainMenu}
-        </div>
-
+        {/* Main Navigation Items */}
         <NavLink 
           to="/" 
           onClick={onClose}
@@ -90,10 +87,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
           <span>{t.alerts}</span>
         </NavLink>
 
-        <div className="px-4 mt-8 mb-2 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-          {t.management}
-        </div>
-
+        {/* Management Items */}
         <NavLink 
           to="/hr" 
           onClick={onClose}
