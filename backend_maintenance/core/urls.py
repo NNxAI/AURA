@@ -1,16 +1,16 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
-# On importe la nouvelle vue submit_feedback_api
+from .views import predict_status_api, PersonnelViewSet, submit_feedback_api, FeedbackManagementViewSet
 from .views import predict_status_api, PersonnelViewSet, submit_feedback_api
 
 router = DefaultRouter()
 router.register(r'personnel', PersonnelViewSet)
-
+router.register(r'feedbacks', FeedbackManagementViewSet)
 urlpatterns = [
     # L'IA qui prédit
     path('predict/', predict_status_api, name='predict'),
     
-    # LE NOUVEAU LIEN pour le feedback (Celui qu'il te manquait)
-    path('feedback/', submit_feedback_api, name='feedback'),
+    # # LE NOUVEAU LIEN pour le feedback (Celui qu'il te manquait)
+    # path('feedback/', submit_feedback_api, name='feedback'),
 
 ] + router.urls

@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
 from .serializers import SensorDataInputSerializer, PersonnelSerializer
 from .models import MaintenancePersonnel, TrainingFeedback
+from .serializers import SensorDataInputSerializer, PersonnelSerializer, TrainingFeedbackSerializer
 
 # ==========================================
 # 1. CHARGEMENT DES MODÈLES (Random Forest)
@@ -187,4 +188,18 @@ def submit_feedback_api(request):
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
+    permission_classes = [IsAuthenticated]
+
+# ==========================================
+# 5. GESTION COMPLÈTE FEEDBACK (CRUD)
+# ==========================================
+class FeedbackManagementViewSet(viewsets.ModelViewSet):
+    """
+    Permet de :
+    - VOIR la liste des feedbacks (GET)
+    - MODIFIER un feedback (PUT /api/feedbacks/ID/)
+    - SUPPRIMER un feedback (DELETE /api/feedbacks/ID/)
+    """
+    queryset = TrainingFeedback.objects.all().order_by('-created_at')
+    serializer_class = TrainingFeedbackSerializer
     permission_classes = [IsAuthenticated]
