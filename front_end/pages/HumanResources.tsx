@@ -540,7 +540,7 @@ const HumanResources = () => {
         {/* Table Toolbar */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
           <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-            <Users size={18} /> Active Technicians ({filteredTechnicians.length})
+            <Users size={18} /> Technicians ({filteredTechnicians.length})
           </h3>
           <div className="flex gap-2 w-full sm:w-auto">
             <div className="relative flex-1 sm:flex-none">
