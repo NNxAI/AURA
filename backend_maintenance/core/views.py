@@ -3,7 +3,7 @@ import joblib
 import numpy as np
 from openai import OpenAI
 from django.conf import settings
-from rest_framework import status
+from rest_framework import status, permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -161,4 +161,4 @@ class PersonnelViewSet(viewsets.ModelViewSet):
     """
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    permission_classes = [IsAuthenticated] # Sécurité : il faut être connecté
+    permission_classes = [permissions.AllowAny] # Sécurité : Accès libre pour le dev

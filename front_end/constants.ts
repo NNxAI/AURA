@@ -68,7 +68,7 @@ export const TRANSLATIONS = {
       digitalTwin: "Digital Twin",
       alerts: "Alerts",
       management: "Management",
-      technicians: "Technicians",
+      technicians: "Human Resources",
       settings: "Settings",
       guide: "User Guide"
     },
@@ -95,6 +95,13 @@ export const TRANSLATIONS = {
         step1: { title: "System Alert", desc: "When a sensor threshold is breached, an alert is generated." },
         step2: { title: "Investigation", desc: "Operators review the Digital Twin timeline." },
         step3: { title: "Resolution", desc: "A work order is created and technicians are assigned." }
+      },
+      csvGuide: {
+        title: "CSV Import Format",
+        desc: "To bulk import technicians, upload a CSV file with the following columns (no header required):",
+        format: "Name, Role, Phone Number",
+        example: "John Doe, MECANIQUE, +212 600 000 000",
+        roles: "Valid roles: MECANIQUE, ELECTRIQUE, HYDRAULIQUE, AUTOMATISME, SUPERVISEUR"
       }
     },
     settings: {
@@ -154,7 +161,7 @@ export const TRANSLATIONS = {
       digitalTwin: "Jumeau Numérique",
       alerts: "Alertes",
       management: "Gestion",
-      technicians: "Techniciens",
+      technicians: "Ressources Humaines",
       settings: "Paramètres",
       guide: "Guide Utilisateur"
     },
@@ -181,6 +188,13 @@ export const TRANSLATIONS = {
         step1: { title: "Alerte Système", desc: "Lorsqu'un seuil est dépassé, une alerte est générée." },
         step2: { title: "Investigation", desc: "Les opérateurs examinent le Jumeau Numérique." },
         step3: { title: "Résolution", desc: "Un ordre de travail est créé et des techniciens sont affectés." }
+      },
+      csvGuide: {
+        title: "Format d'Import CSV",
+        desc: "Pour importer des techniciens en masse, téléchargez un fichier CSV avec les colonnes suivantes (sans en-tête requis) :",
+        format: "Nom, Rôle, Numéro de Téléphone",
+        example: "Jean Dupont, MECANIQUE, +212 600 000 000",
+        roles: "Rôles valides : MECANIQUE, ELECTRIQUE, HYDRAULIQUE, AUTOMATISME, SUPERVISEUR"
       }
     },
     settings: {

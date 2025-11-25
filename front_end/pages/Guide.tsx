@@ -14,7 +14,7 @@ const Guide: React.FC<GuideProps> = ({ language }) => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 animate-fade-in pb-12">
-      
+
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
@@ -28,7 +28,7 @@ const Guide: React.FC<GuideProps> = ({ language }) => {
 
       {/* Guide Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        
+
         {/* Card 1: Monitor */}
         <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden group hover:shadow-md transition-all duration-300">
           <div className="h-1 bg-ocp-green w-full"></div>
@@ -85,7 +85,7 @@ const Guide: React.FC<GuideProps> = ({ language }) => {
       {/* Detailed Workflow Section */}
       <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-8 border border-slate-200 dark:border-slate-700/50">
         <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-6">{t.workflow.title}</h2>
-        
+
         <div className="space-y-6">
           <div className="flex gap-4">
             <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 flex items-center justify-center font-bold text-slate-700 dark:text-white shadow-sm">
@@ -128,6 +128,25 @@ const Guide: React.FC<GuideProps> = ({ language }) => {
           </div>
         </div>
 
+      </div>
+
+      {/* CSV Format Guide */}
+      <div id="csv-format" className="bg-white dark:bg-ocp-cardDark rounded-2xl p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-4">{t.csvGuide.title}</h2>
+        <p className="text-slate-600 dark:text-slate-400 mb-4">
+          {t.csvGuide.desc}
+        </p>
+        <div className="bg-slate-100 dark:bg-slate-800 p-4 rounded-lg font-mono text-sm text-slate-700 dark:text-slate-300 mb-4">
+          {t.csvGuide.format}
+        </div>
+        <div className="space-y-2 text-sm">
+          <p className="text-slate-500 dark:text-slate-400">
+            <span className="font-bold text-slate-700 dark:text-slate-300">Example:</span> {t.csvGuide.example}
+          </p>
+          <p className="text-slate-500 dark:text-slate-400">
+            <span className="font-bold text-slate-700 dark:text-slate-300">Note:</span> {t.csvGuide.roles}
+          </p>
+        </div>
       </div>
 
       {/* Help Footer */}
