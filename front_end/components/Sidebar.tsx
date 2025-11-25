@@ -28,38 +28,30 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
         ${isOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0
       `}
     >
-      {/* Brand Header */}
-      <div className="py-6 px-2 border-b border-slate-100 dark:border-slate-700/50 shrink-0 bg-white dark:bg-[#1a2035] relative flex flex-col items-center justify-center">
+      {/* Brand Header - Taller (h-24) for better balance */}
+      <div className="h-24 flex items-center justify-center border-b border-slate-100 dark:border-slate-700/50 shrink-0 bg-white dark:bg-[#1a2035] relative">
         
         {/* Mobile Close Button */}
         <button 
           onClick={onClose} 
-          className="md:hidden absolute top-2 right-2 text-slate-400 hover:text-slate-600 p-2"
+          className="md:hidden absolute top-1/2 -translate-y-1/2 right-4 text-slate-400 hover:text-slate-600 p-1"
         >
           <X size={24} />
         </button>
 
-        <NavLink to="/" onClick={onClose} className="flex flex-col items-center w-full group">
-          {/* Logo Image */}
+        <NavLink to="/" onClick={onClose} className="block w-full px-8 flex items-center justify-center h-full">
+          {/* Logo Image - Added 'mt-4' to push it down significantly */}
           <img 
             src="/logo.png" 
             alt="OCP AURA Logo" 
-            className="w-full max-w-[200px] h-auto object-contain mb-0" 
+            className="w-auto h-auto max-h-14 max-w-full object-contain mt-4" 
           />
-          
-          {/* Slogan */}
-          <div className="text-center leading-none whitespace-nowrap -mt-1">
-            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tracking-tight">
-              Anomaly Understanding & Risk Assessment
-            </p>
-          </div>
         </NavLink>
       </div>
 
       {/* Navigation Links */}
       <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
         
-        {/* Main Navigation Items */}
         <NavLink 
           to="/" 
           onClick={onClose}
@@ -87,7 +79,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
           <span>{t.alerts}</span>
         </NavLink>
 
-        {/* Management Items */}
         <NavLink 
           to="/hr" 
           onClick={onClose}
