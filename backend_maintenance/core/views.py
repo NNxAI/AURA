@@ -54,7 +54,6 @@ def get_ai_advice(sensor_data, confidence, status_label):
     )
 
     # 2. Construction du Prompt
-    # Note : Le texte est aligné à gauche pour éviter d'envoyer des espaces inutiles à l'IA
     if status_label == "ANOMALY":
         content = f"""Tu es un expert senior en maintenance industrielle.
 Une anomalie technique a été détectée sur une machine rotative (Confiance IA : {confidence}%).
@@ -113,6 +112,7 @@ Fais une seule phrase de conseil professionnel et concis.
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def predict_status_api(request):
+    
     if not model:
         return Response({"error": "Modèles ML non chargés"}, status=503)
 
@@ -127,6 +127,7 @@ def predict_status_api(request):
         ]
         
         try:
+            # 1. Prédiction Mathématique (Random Forest)
             features_scaled = scaler.transform(np.array([features]))
             pred_idx = model.predict(features_scaled)[0]
             raw_label = encoder.inverse_transform([pred_idx])[0]
@@ -137,14 +138,55 @@ def predict_status_api(request):
                 confidence = 100.0
 
             final_status = "NORMAL" if str(raw_label).upper() == "NORMAL" else "ANOMALY"
+            
+            # 2. Diagnostic Linguistique (Ollama)
             ai_text = get_ai_advice(data, confidence, final_status)
 
+            # 3. Assignation et Génération du Message d'Alerte
+            assigned_tech_info = None
+            
+            if final_status == "ANOMALY":
+                # Recherche du spécialiste disponible
+                tech = MaintenancePersonnel.objects.filter(
+                    specialization=str(raw_label).upper(), 
+                    available=True
+                ).first()
+
+                if tech:
+                    # --- CRÉATION DU MESSAGE AUTOMATIQUE ---
+                    # On nettoie un peu le texte de l'IA pour qu'il tienne dans un message court
+                    short_diagnosis = ai_text.split('\n')[0] if ai_text else "Vérification requise."
+                    
+                    sms_content = (
+                        f"🚨 AURA ALERTE : Panne {raw_label} détectée.\n"
+                        f"Bonjour {tech.first_name}, intervention requise.\n"
+                        f"Confiance IA: {confidence}%\n"
+                        f"Conseil: {short_diagnosis}"
+                    )
+
+                    assigned_tech_info = {
+                        "found": True,
+                        "id": tech.id,
+                        "name": f"{tech.first_name} {tech.last_name}",
+                        "phone": tech.phone_number,
+                        "auto_message": sms_content  # <--- LE MESSAGE EST ICI
+                    }
+                else:
+                    # Cas critique : Personne n'est dispo
+                    assigned_tech_info = {
+                        "found": False,
+                        "name": "Aucun technicien disponible",
+                        "auto_message": f"URGENT : Panne {raw_label} critique. Aucun technicien dispo. Contacter le superviseur."
+                    }
+
+            # 4. Réponse API
             return Response({
                 "status": final_status,
                 "type_detail": raw_label,
                 "confidence": f"{confidence}%",
                 "alert": final_status != "NORMAL",
-                "ai_diagnosis": ai_text
+                "ai_diagnosis": ai_text,
+                "technician_alert": assigned_tech_info # On renvoie le tout au Front
             }, status=status.HTTP_200_OK)
 
         except Exception as e:

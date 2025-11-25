@@ -11,7 +11,7 @@ services:
       - POSTGRES_USER=aura_user
       - POSTGRES_PASSWORD=aura_password
 
-  # 2. Ton Backend Django
+  # 2. Ton Backend Django (Lui, il marchait déjà bien)
   web:
     build: .
     command: python manage.py runserver 0.0.0.0:8000
@@ -21,14 +21,15 @@ services:
       - "8000:8000"
     depends_on:
       - db
-      - ollama 
+      - ollama
+      - redis
     environment:
-      # Ces variables sont lues par settings.py
       - DB_ENGINE=django.db.backends.postgresql
       - POSTGRES_DB=aura_db
       - POSTGRES_USER=aura_user
       - POSTGRES_PASSWORD=aura_password
       - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
 
   ollama:
     image: ollama/ollama:latest
@@ -38,6 +39,48 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     restart: always
+
+  # 3. REDIS
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+
+  # 4. CELERY WORKER (CORRIGÉ)
+  celery_worker:
+    build: .
+    command: celery -A config worker --loglevel=info
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+      - db
+    environment:
+      # J'AI AJOUTÉ LA LIGNE CI-DESSOUS 👇
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+
+  # 5. CELERY BEAT (CORRIGÉ)
+  celery_beat:
+    build: .
+    command: celery -A config beat --loglevel=info
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+      - db
+    environment:
+      # J'AI AJOUTÉ LA LIGNE CI-DESSOUS 👇
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
 
 volumes:
   postgres_data:
