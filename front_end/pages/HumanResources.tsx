@@ -30,6 +30,8 @@ const HumanResources = () => {
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [customRole, setCustomRole] = useState(''); // For manual add
+  const [editCustomRole, setEditCustomRole] = useState(''); // For edit
 
   // Multi-select states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -175,6 +177,15 @@ const HumanResources = () => {
     }
   };
 
+  // Helper to validate phone numbers
+  const validatePhone = (phone: string): boolean => {
+    // Removes spaces, dashes, etc. for checking
+    const cleanPhone = phone.replace(/[\s\-\(\)\.]/g, '');
+
+    // Just check if it contains digits, optionally starting with +
+    return /^\+?\d+$/.test(cleanPhone);
+  };
+
   // --- Excel Upload Logic ---
   const handleFileUpload = async (file: File) => {
     if (!file) return;
@@ -211,6 +222,12 @@ const HumanResources = () => {
 
           if (!name || !roleRaw || !phone) continue;
 
+          // Validate phone
+          if (!validatePhone(phone)) {
+            console.warn(`Skipping ${name}: Invalid phone number ${phone}`);
+            continue; // Skip invalid phone numbers
+          }
+
           const nameParts = name.split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || 'Unknown';
@@ -226,8 +243,9 @@ const HumanResources = () => {
           // Default to MECANIQUE if unknown, to prevent failure
           const validRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
           if (!validRoles.includes(role)) {
-            console.warn(`Unknown role "${roleRaw}", defaulting to MECANIQUE`);
-            role = 'MECANIQUE';
+            // Allow custom roles from Excel
+            // console.warn(`Unknown role "${roleRaw}", defaulting to MECANIQUE`);
+            // role = 'MECANIQUE';
           }
 
           const techData = {
@@ -314,6 +332,13 @@ const HumanResources = () => {
     const tech = technicians.find(t => t.id === id);
     if (tech) {
       setEditingTech(tech);
+      // Check if role is standard
+      const standardRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
+      if (!standardRoles.includes(tech.role)) {
+        setEditCustomRole(tech.role);
+      } else {
+        setEditCustomRole('');
+      }
       setShowEditModal(true);
     }
   };
@@ -323,16 +348,27 @@ const HumanResources = () => {
     if (!editingTech) return;
 
     try {
+      if (!validatePhone(editingTech.phone)) {
+        setToast({ message: 'Invalid phone number. Must contain only digits.', type: 'error' });
+        return;
+      }
+
       const nameParts = editingTech.name.split(' ');
       const firstName = nameParts[0];
       const lastName = nameParts.slice(1).join(' ');
+
+      const finalRole = editingTech.role === 'OTHER' ? editCustomRole : editingTech.role;
+      if (!finalRole) {
+        setToast({ message: 'Please specify the role', type: 'error' });
+        return;
+      }
 
       const numId = parseInt(editingTech.id);
       if (!isNaN(numId)) {
         await updateTechnician(numId, {
           first_name: firstName,
           last_name: lastName,
-          specialization: editingTech.role as any,
+          specialization: finalRole as any,
           phone_number: editingTech.phone,
           available: editingTech.available
         });
@@ -396,7 +432,18 @@ const HumanResources = () => {
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTech.firstName || !newTech.lastName || !newTech.phone) {
-      alert('Please fill in all required fields');
+      setToast({ message: 'Please fill in all required fields', type: 'error' });
+      return;
+    }
+
+    if (!validatePhone(newTech.phone)) {
+      setToast({ message: 'Invalid phone number. Must contain only digits.', type: 'error' });
+      return;
+    }
+
+    const finalRole = newTech.role === 'OTHER' ? customRole : newTech.role;
+    if (!finalRole) {
+      setToast({ message: 'Please specify the role', type: 'error' });
       return;
     }
 
@@ -404,7 +451,7 @@ const HumanResources = () => {
       await createTechnician({
         first_name: newTech.firstName,
         last_name: newTech.lastName,
-        specialization: newTech.role as any,
+        specialization: finalRole as any,
         phone_number: newTech.phone,
         email: newTech.email || `${newTech.firstName.toLowerCase()}.${newTech.lastName.toLowerCase()}@ocp.ma`,
         available: newTech.available
@@ -623,7 +670,6 @@ const HumanResources = () => {
                         </div>
                         <div>
                           <p className="font-bold text-slate-900 dark:text-white">{tech.name}</p>
-                          <p className="text-xs text-slate-400">ID: {tech.id.length > 8 ? 'EXT-CSV' : tech.id}</p>
                         </div>
                       </div>
                     </td>
@@ -718,7 +764,7 @@ const HumanResources = () => {
                 <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
                 <select
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
-                  value={newTech.role}
+                  value={newTech.role === 'OTHER' || !['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(newTech.role) ? 'OTHER' : newTech.role}
                   onChange={e => setNewTech({ ...newTech, role: e.target.value })}
                 >
                   <option value="MECANIQUE">MECANIQUE</option>
@@ -726,7 +772,17 @@ const HumanResources = () => {
                   <option value="HYDRAULIQUE">HYDRAULIQUE</option>
                   <option value="AUTOMATISME">AUTOMATISME</option>
                   <option value="SUPERVISEUR">SUPERVISEUR</option>
+                  <option value="OTHER">Other (Specify)</option>
                 </select>
+                {(newTech.role === 'OTHER') && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom role"
+                    className="w-full mt-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={customRole}
+                    onChange={e => setCustomRole(e.target.value)}
+                  />
+                )}
               </div>
 
               <div>
@@ -830,7 +886,7 @@ const HumanResources = () => {
                 <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
                 <select
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
-                  value={editingTech.role}
+                  value={['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(editingTech.role) ? editingTech.role : 'OTHER'}
                   onChange={e => setEditingTech({ ...editingTech, role: e.target.value })}
                 >
                   <option value="MECANIQUE">MECANIQUE</option>
@@ -838,7 +894,17 @@ const HumanResources = () => {
                   <option value="HYDRAULIQUE">HYDRAULIQUE</option>
                   <option value="AUTOMATISME">AUTOMATISME</option>
                   <option value="SUPERVISEUR">SUPERVISEUR</option>
+                  <option value="OTHER">Other (Specify)</option>
                 </select>
+                {(!['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(editingTech.role) || editingTech.role === 'OTHER') && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom role"
+                    className="w-full mt-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={editCustomRole}
+                    onChange={e => setEditCustomRole(e.target.value)}
+                  />
+                )}
               </div>
 
               <div>
