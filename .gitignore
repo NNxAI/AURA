@@ -2,6 +2,7 @@
 # Ignore Python environment files
 *.env
 .env*
+.venv/
 
 # Ignore Python cache and compiled files
 __pycache__/
@@ -25,20 +26,7 @@ Thumbs.db
 # Ignore logs
 *.log
 
-# Ignore data files
-*.csv
-*.txt
-
-# Ignore models
-models/
-
-# Ignore reports and slides
-reports/
-slides/
-
-# Ignore maintenance predictive data
-Maintenance prédictive/
-
 # Ignore other files/folders as needed
 # Add more patterns below as required
-.venv/
+*.pkl
+node_modules/
