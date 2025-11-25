@@ -1,13 +1,19 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square } from 'lucide-react';
+
+import { Link } from 'react-router-dom';
+import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
 import { getTechnicians, createTechnician, updateTechnician, deleteTechnician, Technician as APITechnician } from '../utils/api';
+import Toast from '../components/Toast';
+import excelExampleImg from '../assets/excel_example.png';
+import { read, utils } from 'xlsx';
 
 interface Technician {
   id: string;
   name: string;
   role: string;
   phone: string;
+  available: boolean;
 }
 
 const HumanResources = () => {
@@ -22,11 +28,21 @@ const HumanResources = () => {
   // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
 
   // Multi-select states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectAll, setSelectAll] = useState(false);
+
+  // Modal states
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState<string | null>(null);
+  const [isBulkDelete, setIsBulkDelete] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingTech, setEditingTech] = useState<Technician | null>(null);
+  const [showExampleModal, setShowExampleModal] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   useEffect(() => {
     const fetchTechnicians = async () => {
@@ -38,6 +54,7 @@ const HumanResources = () => {
           name: `${tech.first_name} ${tech.last_name}`,
           role: tech.specialization,
           phone: tech.phone_number,
+          available: tech.available ?? true,
         }));
         setTechnicians(transformed);
         setFilteredTechnicians(transformed);
@@ -68,10 +85,16 @@ const HumanResources = () => {
       result = result.filter(tech => tech.role === roleFilter);
     }
 
+    // Apply availability filter
+    if (availabilityFilter !== 'all') {
+      const isAvailable = availabilityFilter === 'available';
+      result = result.filter(tech => tech.available === isAvailable);
+    }
+
     setFilteredTechnicians(result);
     setSelectedIds(new Set()); // Clear selection when filter changes
     setSelectAll(false);
-  }, [searchQuery, roleFilter, technicians]);
+  }, [searchQuery, roleFilter, availabilityFilter, technicians]);
 
   // Get unique roles for filter dropdown
   const uniqueRoles = Array.from(new Set(technicians.map(t => t.role)));
@@ -97,81 +120,103 @@ const HumanResources = () => {
     setSelectAll(newSelected.size === filteredTechnicians.length && filteredTechnicians.length > 0);
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (selectedIds.size === 0) return;
+    setIsBulkDelete(true);
+    setShowDeleteModal(true);
+  };
 
-    const count = selectedIds.size;
-    if (!window.confirm(`Are you sure you want to delete ${count} technician${count > 1 ? 's' : ''}?`)) {
-      return;
-    }
+  const handleDelete = (id: string) => {
+    setItemToDelete(id);
+    setIsBulkDelete(false);
+    setShowDeleteModal(true);
+  };
 
+  const confirmDelete = async () => {
     try {
-      // Delete all selected technicians - IDs are already numbers from the API
-      await Promise.all(
-        Array.from(selectedIds).map(id => {
-          const numId = parseInt(id);
-          if (isNaN(numId)) {
-            console.warn(`Skipping invalid ID: ${id}`);
-            return Promise.resolve();
-          }
-          return deleteTechnician(numId);
-        })
-      );
+      if (isBulkDelete) {
+        const count = selectedIds.size;
+        await Promise.all(
+          Array.from(selectedIds).map(id => {
+            const numId = parseInt(id);
+            if (isNaN(numId)) return Promise.resolve();
+            return deleteTechnician(numId);
+          })
+        );
 
-      // Refresh the list
-      const data = await getTechnicians();
-      const transformed: Technician[] = data.map((tech) => ({
-        id: tech.id?.toString() || 'N/A',
-        name: `${tech.first_name} ${tech.last_name}`,
-        role: tech.specialization,
-        phone: tech.phone_number,
-      }));
-      setTechnicians(transformed);
-      setSelectedIds(new Set());
-      setSelectAll(false);
-      alert(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
+        // Refresh list
+        const data = await getTechnicians();
+        const transformed: Technician[] = data.map((tech) => ({
+          id: tech.id?.toString() || 'N/A',
+          name: `${tech.first_name} ${tech.last_name}`,
+          role: tech.specialization,
+          phone: tech.phone_number,
+          available: tech.available ?? true,
+        }));
+        setTechnicians(transformed);
+        setSelectedIds(new Set());
+        setSelectAll(false);
+        setToast({ message: `Successfully deleted ${count} technician${count > 1 ? 's' : ''}`, type: 'success' });
+      } else if (itemToDelete) {
+        const numId = parseInt(itemToDelete);
+        if (!isNaN(numId)) {
+          await deleteTechnician(numId);
+          setTechnicians(prev => prev.filter(t => t.id !== itemToDelete));
+          setToast({ message: 'Technician deleted successfully', type: 'success' });
+        }
+      }
     } catch (error) {
-      console.error('Failed to delete technicians:', error);
-      alert('Failed to delete some technicians. Please try again.');
+      console.error('Failed to delete:', error);
+      setToast({ message: 'Failed to delete. Please try again.', type: 'error' });
+    } finally {
+      setShowDeleteModal(false);
+      setItemToDelete(null);
+      setIsBulkDelete(false);
     }
   };
 
-  // --- CSV Upload Logic ---
+  // --- Excel Upload Logic ---
   const handleFileUpload = async (file: File) => {
     if (!file) return;
 
-    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
-      alert('Please upload a valid CSV file.');
+    if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+      setToast({ message: 'Please upload a valid Excel file (.xlsx or .xls).', type: 'error' });
       return;
     }
 
     const reader = new FileReader();
     reader.onload = async (e) => {
-      const text = e.target?.result as string;
-      if (!text) return;
+      const data = e.target?.result;
+      if (!data) return;
 
-      const lines = text.split('\n');
-      const promises = [];
-      let successCount = 0;
+      try {
+        const workbook = read(data, { type: 'array' });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const jsonData = utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
 
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!line.trim()) continue;
+        const promises = [];
+        let successCount = 0;
 
-        // Handle both comma and semicolon delimiters
-        const delimiter = line.includes(';') ? ';' : ',';
-        const cols = line.split(delimiter).map(c => c.trim());
+        // Skip header row if it exists
+        const startIndex = (jsonData.length > 0 && (jsonData[0][0]?.toString().toLowerCase().includes('name') || jsonData[0][0]?.toString().toLowerCase().includes('nom'))) ? 1 : 0;
 
-        // Skip header row
-        if (i === 0 && (cols[0].toLowerCase().includes('name') || cols[0].toLowerCase().includes('nom'))) continue;
+        for (let i = startIndex; i < jsonData.length; i++) {
+          const row = jsonData[i];
+          if (!row || row.length < 3) continue;
 
-        if (cols.length >= 3) {
-          const nameParts = cols[0].split(' ');
+          const name = row[0]?.toString().trim();
+          const roleRaw = row[1]?.toString().trim().toUpperCase();
+          const phone = row[2]?.toString().trim();
+
+          if (!name || !roleRaw || !phone) continue;
+
+          const nameParts = name.split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || 'Unknown';
 
           // Map common role names to backend enums
-          let role = cols[1].toUpperCase();
+          let role = roleRaw;
           if (role.includes('MECH') || role.includes('MÉC')) role = 'MECANIQUE';
           else if (role.includes('ELEC')) role = 'ELECTRIQUE';
           else if (role.includes('HYDR')) role = 'HYDRAULIQUE';
@@ -181,7 +226,7 @@ const HumanResources = () => {
           // Default to MECANIQUE if unknown, to prevent failure
           const validRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
           if (!validRoles.includes(role)) {
-            console.warn(`Unknown role "${cols[1]}", defaulting to MECANIQUE`);
+            console.warn(`Unknown role "${roleRaw}", defaulting to MECANIQUE`);
             role = 'MECANIQUE';
           }
 
@@ -189,7 +234,7 @@ const HumanResources = () => {
             first_name: firstName,
             last_name: lastName,
             specialization: role as any,
-            phone_number: cols[2],
+            phone_number: phone,
             email: `${firstName.toLowerCase()}.${lastName.toLowerCase().replace(/\s+/g, '')}@ocp.ma`,
             available: true
           };
@@ -203,35 +248,39 @@ const HumanResources = () => {
               })
           );
         }
-      }
 
-      if (promises.length > 0) {
-        setLoading(true);
-        const results = await Promise.allSettled(promises);
-        const failures = results.filter(r => r.status === 'rejected').length;
+        if (promises.length > 0) {
+          setLoading(true);
+          const results = await Promise.allSettled(promises);
+          const failures = results.filter(r => r.status === 'rejected').length;
 
-        // Refresh list from backend
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-        }));
-        setTechnicians(transformed);
-        setLoading(false);
+          // Refresh list from backend
+          const data = await getTechnicians();
+          const transformed: Technician[] = data.map((tech) => ({
+            id: tech.id?.toString() || 'N/A',
+            name: `${tech.first_name} ${tech.last_name}`,
+            role: tech.specialization,
+            phone: tech.phone_number,
+            available: tech.available ?? true,
+          }));
+          setTechnicians(transformed);
+          setLoading(false);
 
-        if (failures > 0) {
-          alert(`Imported ${successCount} technicians. ${failures} failed. Check console for details.`);
+          if (failures > 0) {
+            setToast({ message: `Imported ${successCount} technicians. ${failures} failed. Check console.`, type: 'error' });
+          } else {
+            setToast({ message: `Successfully imported ${successCount} technicians.`, type: 'success' });
+          }
         } else {
-          alert(`Successfully imported ${successCount} technicians to the database.`);
+          setToast({ message: 'No valid data found. Check Excel format.', type: 'error' });
         }
-      } else {
-        alert('No valid data found. Please ensure CSV format is: Name, Role, Phone');
+      } catch (error) {
+        console.error('Error parsing Excel file:', error);
+        setToast({ message: 'Failed to parse Excel file.', type: 'error' });
       }
     };
 
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   };
 
   const onDragOver = (e: React.DragEvent) => {
@@ -259,42 +308,78 @@ const HumanResources = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Are you sure you want to remove this technician?')) {
-      try {
-        const numId = parseInt(id);
-        if (isNaN(numId)) {
-          alert('Invalid technician ID. Cannot delete.');
-          return;
-        }
-        await deleteTechnician(numId);
-        setTechnicians(prev => prev.filter(t => t.id !== id));
-        alert('Technician deleted successfully');
-      } catch (error) {
-        console.error('Failed to delete technician:', error);
-        alert('Failed to delete technician. Please try again.');
-      }
-    }
-  };
+
 
   const handleEdit = (id: string) => {
     const tech = technicians.find(t => t.id === id);
-    if (!tech) return;
+    if (tech) {
+      setEditingTech(tech);
+      setShowEditModal(true);
+    }
+  };
 
-    const newName = window.prompt("Update Technician Name:", tech.name);
-    if (newName === null) return;
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTech) return;
 
-    const newRole = window.prompt("Update Role:", tech.role);
-    if (newRole === null) return;
+    try {
+      const nameParts = editingTech.name.split(' ');
+      const firstName = nameParts[0];
+      const lastName = nameParts.slice(1).join(' ');
 
-    const newPhone = window.prompt("Update Phone Number:", tech.phone);
-    if (newPhone === null) return;
+      const numId = parseInt(editingTech.id);
+      if (!isNaN(numId)) {
+        await updateTechnician(numId, {
+          first_name: firstName,
+          last_name: lastName,
+          specialization: editingTech.role as any,
+          phone_number: editingTech.phone,
+          available: editingTech.available
+        });
 
-    setTechnicians(prev => prev.map(t =>
-      t.id === id
-        ? { ...t, name: newName || t.name, role: newRole || t.role, phone: newPhone || t.phone }
-        : t
-    ));
+        // Refresh list
+        const data = await getTechnicians();
+        const transformed: Technician[] = data.map((tech) => ({
+          id: tech.id?.toString() || 'N/A',
+          name: `${tech.first_name} ${tech.last_name}`,
+          role: tech.specialization,
+          phone: tech.phone_number,
+          available: tech.available ?? true,
+        }));
+        setTechnicians(transformed);
+        setToast({ message: 'Technician updated successfully', type: 'success' });
+      }
+    } catch (error) {
+      console.error('Failed to update:', error);
+      setToast({ message: 'Failed to update. Please try again.', type: 'error' });
+    } finally {
+      setShowEditModal(false);
+      setEditingTech(null);
+    }
+  };
+
+  const toggleAvailability = async (tech: Technician) => {
+    try {
+      const numId = parseInt(tech.id);
+      if (isNaN(numId)) return;
+
+      const newStatus = !tech.available;
+
+      // Optimistic update
+      setTechnicians(prev => prev.map(t =>
+        t.id === tech.id ? { ...t, available: newStatus } : t
+      ));
+
+      await updateTechnician(numId, { available: newStatus });
+      setToast({ message: `Technician marked as ${newStatus ? 'Available' : 'Unavailable'}`, type: 'success' });
+    } catch (error) {
+      console.error('Failed to update availability:', error);
+      // Revert on failure
+      setTechnicians(prev => prev.map(t =>
+        t.id === tech.id ? { ...t, available: !tech.available } : t
+      ));
+      setToast({ message: 'Failed to update availability', type: 'error' });
+    }
   };
 
   // --- Manual Add Logic ---
@@ -304,7 +389,8 @@ const HumanResources = () => {
     lastName: '',
     role: 'MECANIQUE',
     phone: '',
-    email: ''
+    email: '',
+    available: true
   });
 
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -321,7 +407,7 @@ const HumanResources = () => {
         specialization: newTech.role as any,
         phone_number: newTech.phone,
         email: newTech.email || `${newTech.firstName.toLowerCase()}.${newTech.lastName.toLowerCase()}@ocp.ma`,
-        available: true
+        available: newTech.available
       });
 
       // Refresh list
@@ -331,15 +417,16 @@ const HumanResources = () => {
         name: `${tech.first_name} ${tech.last_name}`,
         role: tech.specialization,
         phone: tech.phone_number,
+        available: tech.available ?? true,
       }));
       setTechnicians(transformed);
 
       setShowAddModal(false);
-      setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '' });
-      alert('Technician added successfully!');
+      setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '', available: true });
+      setToast({ message: 'Technician added successfully!', type: 'success' });
     } catch (error) {
       console.error('Failed to add technician:', error);
-      alert('Failed to add technician. Please try again.');
+      setToast({ message: 'Failed to add technician. Please try again.', type: 'error' });
     }
   };
 
@@ -350,7 +437,7 @@ const HumanResources = () => {
       <div className="flex justify-between items-end">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Human Resources</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Manage field technicians and shift schedules.</p>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Manage field technicians.</p>
         </div>
         <button
           onClick={() => setShowAddModal(true)}
@@ -378,17 +465,22 @@ const HumanResources = () => {
           type="file"
           ref={fileInputRef}
           className="hidden"
-          accept=".csv"
+          accept=".xlsx, .xls"
           onChange={onFileSelect}
         />
 
         <div className="p-4 bg-slate-100 dark:bg-slate-800 rounded-full mb-4 text-ocp-green">
           <UploadCloud size={32} />
         </div>
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technician Roster</h3>
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technicians List</h3>
         <p className="text-slate-500 dark:text-slate-400 mt-1 mb-4 max-w-sm text-sm">
-          Drag & Drop a CSV file here, or click to browse.<br />
-          <span className="text-xs text-slate-400">(Format: Name, Role, Phone)</span>
+          Drag & Drop an Excel file here, or click to browse.<br />
+          <button
+            onClick={(e) => { e.stopPropagation(); setShowExampleModal(true); }}
+            className="text-xs text-ocp-green hover:underline mt-1 inline-block bg-transparent border-none cursor-pointer"
+          >
+            View example format
+          </button>
         </p>
         <button className="px-5 py-2 bg-ocp-green hover:bg-green-700 text-white text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-2 pointer-events-none">
           <FileUp size={16} /> Select File
@@ -423,8 +515,30 @@ const HumanResources = () => {
                 {roleFilter !== 'all' && <span className="w-2 h-2 bg-ocp-green rounded-full"></span>}
               </button>
               {showFilterDropdown && (
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10">
+                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10 max-h-80 overflow-y-auto">
+                  <div className="p-2 border-b border-slate-100 dark:border-slate-700">
+                    <p className="px-3 py-1 text-xs font-bold text-slate-400 uppercase">Availability</p>
+                    <button
+                      onClick={() => { setAvailabilityFilter('all'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'all' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      All Statuses
+                    </button>
+                    <button
+                      onClick={() => { setAvailabilityFilter('available'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'available' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      Available
+                    </button>
+                    <button
+                      onClick={() => { setAvailabilityFilter('unavailable'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'unavailable' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      Unavailable
+                    </button>
+                  </div>
                   <div className="p-2">
+                    <p className="px-3 py-1 text-xs font-bold text-slate-400 uppercase">Role</p>
                     <button
                       onClick={() => { setRoleFilter('all'); setShowFilterDropdown(false); }}
                       className={`w-full text-left px-3 py-2 rounded text-sm ${roleFilter === 'all' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
@@ -474,6 +588,7 @@ const HumanResources = () => {
                 </th>
                 <th className="px-6 py-4">Technician Name</th>
                 <th className="px-6 py-4">Role</th>
+                <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4">Phone Number</th>
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
@@ -516,6 +631,23 @@ const HumanResources = () => {
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700">
                         <BadgeCheck size={12} className="text-ocp-green" /> {tech.role}
                       </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <button
+                        onClick={() => toggleAvailability(tech)}
+                        className="focus:outline-none hover:opacity-80 transition-opacity"
+                        title="Click to toggle availability"
+                      >
+                        {tech.available ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full text-xs font-bold">
+                            <CheckCircle size={12} /> Available
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-full text-xs font-bold">
+                            <XCircle size={12} /> Unavailable
+                          </span>
+                        )}
+                      </button>
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono">
                       <div className="flex items-center gap-2">
@@ -609,6 +741,19 @@ const HumanResources = () => {
                 />
               </div>
 
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="available"
+                  className="w-4 h-4 text-ocp-green rounded border-slate-300 focus:ring-ocp-green"
+                  checked={newTech.available}
+                  onChange={e => setNewTech({ ...newTech, available: e.target.checked })}
+                />
+                <label htmlFor="available" className="text-sm text-slate-700 dark:text-slate-300 font-medium">
+                  Available for assignment
+                </label>
+              </div>
+
               <div className="pt-4 flex gap-3">
                 <button
                   type="button"
@@ -627,6 +772,158 @@ const HumanResources = () => {
             </form>
           </div>
         </div>
+      )}
+      {/* Confirmation Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-sm overflow-hidden border border-slate-200 dark:border-slate-700">
+            <div className="p-6 text-center">
+              <div className="w-12 h-12 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-red-600 dark:text-red-400">
+                <Trash2 size={24} />
+              </div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">Confirm Deletion</h3>
+              <p className="text-slate-500 dark:text-slate-400 text-sm mb-6">
+                Are you sure you want to delete {isBulkDelete ? `${selectedIds.size} technicians` : 'this technician'}? This action cannot be undone.
+              </p>
+              <div className="flex gap-3 justify-center">
+                <button
+                  onClick={() => setShowDeleteModal(false)}
+                  className="px-4 py-2 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-sm transition-colors"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Technician Modal */}
+      {showEditModal && editingTech && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Edit Technician</h3>
+              <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600">
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleEditSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={editingTech.name}
+                  onChange={e => setEditingTech({ ...editingTech, name: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
+                <select
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={editingTech.role}
+                  onChange={e => setEditingTech({ ...editingTech, role: e.target.value })}
+                >
+                  <option value="MECANIQUE">MECANIQUE</option>
+                  <option value="ELECTRIQUE">ELECTRIQUE</option>
+                  <option value="HYDRAULIQUE">HYDRAULIQUE</option>
+                  <option value="AUTOMATISME">AUTOMATISME</option>
+                  <option value="SUPERVISEUR">SUPERVISEUR</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Phone Number</label>
+                <input
+                  type="text"
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={editingTech.phone}
+                  onChange={e => setEditingTech({ ...editingTech, phone: e.target.value })}
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="edit-available"
+                  className="w-4 h-4 text-ocp-green rounded border-slate-300 focus:ring-ocp-green"
+                  checked={editingTech.available}
+                  onChange={e => setEditingTech({ ...editingTech, available: e.target.checked })}
+                />
+                <label htmlFor="edit-available" className="text-sm text-slate-700 dark:text-slate-300 font-medium">
+                  Available for assignment
+                </label>
+              </div>
+
+              <div className="pt-4 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="flex-1 px-4 py-2 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Example Format Modal */}
+      {showExampleModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in" onClick={() => setShowExampleModal(false)}>
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Excel Format Example</h3>
+              <button onClick={() => setShowExampleModal(false)} className="text-slate-400 hover:text-slate-600">
+                &times;
+              </button>
+            </div>
+            <div className="p-6">
+              <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
+                Your Excel file should match the format below. No header row is required, but if present, it will be skipped if it contains "Name".
+              </p>
+              <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden shadow-sm">
+                <img src={excelExampleImg} alt="Excel Format Example" className="w-full h-auto" />
+              </div>
+              <div className="mt-4 text-xs text-slate-500">
+                <p><strong>Columns:</strong> Name, Role, Phone Number</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 flex justify-end">
+              <button
+                onClick={() => setShowExampleModal(false)}
+                className="px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   );

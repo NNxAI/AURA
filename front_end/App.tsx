@@ -1,5 +1,4 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Overview from './pages/Overview';
@@ -9,7 +8,7 @@ import HumanResources from './pages/HumanResources';
 import Settings from './pages/Settings';
 import Guide from './pages/Guide';
 import AssistantWidget from './components/AssistantWidget';
-import { Sun, Moon, Menu, FileText, Loader2 } from 'lucide-react';
+import { Sun, Moon, Menu, FileText, Loader2, ChevronDown, Download } from 'lucide-react';
 import { generatePDFReport } from './utils/pdfGenerator';
 import { ALERTS_DATA, TRANSLATIONS } from './constants';
 import { Language } from './types';
@@ -18,9 +17,11 @@ const AppContent = () => {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [showReportMenu, setShowReportMenu] = useState(false);
   const [language, setLanguage] = useState<Language>('en');
+  
+  const reportMenuRef = useRef<HTMLDivElement>(null);
 
-  // Apply dark mode class to html element
   useEffect(() => {
     if (darkMode) {
       document.documentElement.classList.add('dark');
@@ -29,14 +30,24 @@ const AppContent = () => {
     }
   }, [darkMode]);
 
-  const handleGenerateReport = async () => {
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (reportMenuRef.current && !reportMenuRef.current.contains(event.target as Node)) {
+        setShowReportMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleGenerateReport = async (reportLanguage: Language) => {
+    setShowReportMenu(false);
     setIsGenerating(true);
-    // Simulate processing time
+    
     await new Promise(resolve => setTimeout(resolve, 800));
     
-    // For demo purposes, we generate a report for the High Severity alert (index 1)
     const targetAlert = ALERTS_DATA.find(a => a.severity === 'high') || ALERTS_DATA[0];
-    generatePDFReport(targetAlert);
+    await generatePDFReport(targetAlert, reportLanguage);
     
     setIsGenerating(false);
   };
@@ -46,7 +57,7 @@ const AppContent = () => {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#111521] transition-colors duration-300 flex relative overflow-hidden font-sans text-slate-900 dark:text-slate-100">
       
-      {/* Backdrop Overlay - Visible whenever sidebar is open (mobile only) */}
+      {/* Backdrop Overlay */}
       {sidebarOpen && (
         <div 
           className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 transition-opacity duration-300 md:hidden"
@@ -81,21 +92,58 @@ const AppContent = () => {
              
              {/* Right: Controls Group */}
              <div className="flex items-center gap-3 ml-auto">
-               {/* Generate Report Button */}
-               <button 
-                 onClick={handleGenerateReport}
-                 disabled={isGenerating}
-                 className="flex items-center gap-2 bg-ocp-green hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition-all font-medium text-sm disabled:opacity-70 disabled:cursor-wait whitespace-nowrap"
-               >
-                 {isGenerating ? (
-                   <Loader2 size={18} className="animate-spin" />
-                 ) : (
-                   <FileText size={18} />
+               
+               {/* Generate Report Dropdown */}
+               <div className="relative" ref={reportMenuRef}>
+                 <button 
+                   onClick={() => !isGenerating && setShowReportMenu(!showReportMenu)}
+                   disabled={isGenerating}
+                   className={`
+                     flex items-center gap-2 bg-ocp-green hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition-all font-medium text-sm whitespace-nowrap w-full justify-between
+                     ${isGenerating ? 'opacity-80 cursor-wait' : ''}
+                   `}
+                 >
+                   {isGenerating ? (
+                     <>
+                       <div className="flex items-center gap-2">
+                         <Loader2 size={18} className="animate-spin" />
+                         <span className="hidden sm:inline">Generating...</span>
+                       </div>
+                     </>
+                   ) : (
+                     <>
+                       <div className="flex items-center gap-2">
+                         <FileText size={18} />
+                         <span className="hidden sm:inline">{t.actions.generateReport}</span>
+                       </div>
+                       <ChevronDown size={16} className={`transition-transform duration-200 ${showReportMenu ? 'rotate-180' : ''}`} />
+                     </>
+                   )}
+                 </button>
+
+                 {/* Dropdown Menu - Changed width to w-full to match parent button */}
+                 {showReportMenu && (
+                   <div className="absolute right-0 top-full mt-2 w-full bg-white dark:bg-ocp-cardDark border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-50 overflow-hidden animate-scale-in origin-top-right">
+                     <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-700">
+                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Language</span>
+                     </div>
+                     
+                     <button 
+                       onClick={() => handleGenerateReport('en')}
+                       className="w-full text-left px-4 py-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
+                     >
+                       <span className="text-lg">🇺🇸</span> English
+                     </button>
+                     
+                     <button 
+                       onClick={() => handleGenerateReport('fr')}
+                       className="w-full text-left px-4 py-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
+                     >
+                       <span className="text-lg">🇫🇷</span> Français
+                     </button>
+                   </div>
                  )}
-                 <span className="hidden sm:inline">
-                   {t.actions.generateReport}
-                 </span>
-               </button>
+               </div>
 
                {/* Theme Toggle */}
                <button 
@@ -111,7 +159,6 @@ const AppContent = () => {
           {/* Page Routes */}
           <div className="flex-1 w-full">
             <Routes>
-              {/* Note: In a complete implementation, Overview, Timeline, etc., would also accept the language prop */}
               <Route path="/" element={<Overview />} />
               <Route path="/timeline" element={<Timeline />} />
               <Route path="/alerts" element={<Alerts />} />
@@ -122,11 +169,41 @@ const AppContent = () => {
           </div>
 
           {/* Footer */}
-          <footer className="mt-12 py-6 text-center text-sm text-slate-400 dark:text-slate-500 border-t border-slate-200 dark:border-slate-800/50 shrink-0">
-            <p>
-              &copy; {new Date().getFullYear()} <span className="font-bold text-ocp-green">OCP Group</span>. 
-              {t.common.appName}
-            </p>
+          <footer className="mt-12 py-6 border-t border-slate-200 dark:border-slate-800/50 shrink-0 transition-colors duration-300 pr-0 md:pr-20">
+            <div className="flex flex-col lg:flex-row items-center justify-between gap-4 text-xs">
+              
+              {/* Left: Product Identity */}
+              <div className="text-slate-500 dark:text-slate-400 text-center lg:text-left">
+                <span className="whitespace-nowrap">
+                  &copy; 2025 <span className="font-black text-slate-700 dark:text-slate-200 tracking-wide">AURA</span>
+                </span>
+                <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-600">|</span>
+                <span className="font-medium block sm:inline mt-1 sm:mt-0">
+                  Anomaly Understanding & Risk Assessment
+                </span>
+              </div>
+
+              {/* Right: Team & Tech Credit */}
+              <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
+                
+                {/* Tech Stack Tag */}
+                <div className="flex items-center gap-1.5 text-slate-400 dark:text-slate-500">
+                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+                  <span>Powered by Predictive AI</span>
+                </div>
+
+                {/* Team Badge */}
+                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <span className="text-slate-500 dark:text-slate-400">Built by</span>
+                  <span className="font-black text-transparent bg-clip-text bg-gradient-to-r from-[#db2777] to-[#9d174d] tracking-tight">
+                    NNxAI
+                  </span>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 ml-0.5">(Neural NexAI)</span>
+                </div>
+
+              </div>
+              
+            </div>
           </footer>
           
         </div>

@@ -36,7 +36,7 @@ You should see versions printed. If errors appear, re-check install steps.
 ### 2. (Optional) Clean Any Existing Containers From Previous Attempts
 From the project root:
 ```bash
-cd /home/maroua/1337/AURA/backend_maintenance
+cd backend_maintenance
 sudo docker compose down --remove-orphans || sudo docker compose down --remove-orphans
 ```
 
@@ -52,7 +52,7 @@ Data persists in named volumes: `postgres_data`, `ollama_data`.
 ---
 ### 4. Build and Start the Stack
 ```bash
-cd /home/maroua/1337/AURA/backend_maintenance
+cd backend_maintenance
 sudo docker compose up -d --build
 ```
 
@@ -184,7 +184,7 @@ sudo docker compose up -d
 ---
 ### 14. Local Development Without Docker (Optional)
 ```bash
-cd /home/maroua/1337/AURA/backend_maintenance
+cd backend_maintenance
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
@@ -217,7 +217,7 @@ sudo docker compose logs -f ollama
 ### 16. Ultra-Fast Recap (Minimal Command List)
 ```bash
 # Install docker (once) -> Step 1
-cd /home/maroua/1337/AURA/backend_maintenance
+cd backend_maintenance
 sudo docker compose up -d --build
 sudo docker compose exec web python manage.py migrate          # NEW: must run before createsuperuser
 sudo docker exec -it backend_ollama ollama pull qwen2.5:1.5b
