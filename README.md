@@ -40,3 +40,31 @@ This is a starter repo for the AURA predictive maintenance prototype.
 2. Redémarrer proprement (Reconstruit le service web avec la nouvelle config sans clé) :
 	sudo docker-compose up -d --build
 	docker exec -it backend_ollama ollama run qwen2.5:1.5b
+
+: Entre dans le conteneur
+sudo docker-compose exec web bash
+
+
+
+Redémarrer le Service Web
+Puisque votre code source a changé, et qu'il est sans volume (le code a été copié lors de la construction de l'image), vous devez reconstruire le conteneur pour inclure le fichier views.py corrigé.
+
+Arrêtez et supprimez le service web actuel (pour forcer la reconstruction) :
+
+Bash
+
+sudo docker-compose stop web
+sudo docker-compose rm -f web
+Reconstruisez et redémarrez le service web :
+
+Bash
+
+sudo docker-compose up -d --build web
+
+Étape C : Appliquer les Migrations (Base de Données)
+Une fois que le service web est relancé avec le code corrigé, il devrait être stable. Nous devons ensuite appliquer les migrations pour corriger l'erreur de table manquante.
+
+Bash
+
+sudo docker-compose exec web python manage.py migrate
+Voulez-vous que je vous guide à travers ces étapes ? Commencez par l'Étape A.
