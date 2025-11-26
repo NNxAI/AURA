@@ -230,7 +230,8 @@ def submit_feedback_api(request):
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    permission_classes = [IsAuthenticated]
+    # Allow unauthenticated access for dev; add IsAuthenticated for production
+    permission_classes = []
 
 # ==========================================
 # 5. GESTION COMPLÈTE FEEDBACK (CRUD)

@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import predict_status_api, PersonnelViewSet, submit_feedback_api, FeedbackManagementViewSet
 from .views import predict_status_api, PersonnelViewSet, submit_feedback_api
@@ -13,4 +13,6 @@ urlpatterns = [
     # # LE NOUVEAU LIEN pour le feedback (Celui qu'il te manquait)
     # path('feedback/', submit_feedback_api, name='feedback'),
 
+	 # Routes Équipe (incluses via le routeur)
+    path('', include(router.urls)),
 ] + router.urls
