@@ -63,3 +63,17 @@ class MaintenancePersonnel(models.Model):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.specialization})"
+
+class TrainingFeedback(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    current_intensity = models.FloatField(default=0)
+    temperature_motor = models.FloatField(default=0)
+    vibration_motor = models.FloatField(default=0)
+    temperature_opposite = models.FloatField(default=0)
+    vibration_opposite = models.FloatField(default=0)
+    opening_flaps = models.FloatField(default=0)
+    corrected_label = models.CharField(max_length=50)
+    expert_comment = models.TextField(blank=True, null=True)
+
+    def __str__(self):
+        return f"Feedback {self.corrected_label} - {self.created_at}"

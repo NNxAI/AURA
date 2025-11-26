@@ -142,7 +142,10 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+# Configuration CELERY
+CELERY_BROKER_URL = 'redis://redis:6379/0' # On utilisera un conteneur Redis
+CELERY_RESULT_BACKEND = 'redis://redis:6379/0'
+CELERY_TIMEZONE = 'UTC'
 
-# CORS Configuration
+# Configuration CORS
 CORS_ALLOW_ALL_ORIGINS = True
-

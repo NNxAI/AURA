@@ -72,18 +72,18 @@ export interface Technician {
 }
 
 export async function getTechnicians(): Promise<Technician[]> {
-  return fetchAPI('/team/');
+  return fetchAPI('/personnel/');
 }
 
 export async function createTechnician(data: Technician): Promise<Technician> {
-  return fetchAPI('/team/', {
+  return fetchAPI('/personnel/', {
     method: 'POST',
     body: JSON.stringify(data),
   });
 }
 
 export async function updateTechnician(id: number, data: Partial<Technician>): Promise<Technician> {
-  return fetchAPI(`/team/${id}/`, {
+  return fetchAPI(`/personnel/${id}/`, {
     method: 'PATCH',
     body: JSON.stringify(data),
   });
@@ -92,7 +92,7 @@ export async function updateTechnician(id: number, data: Partial<Technician>): P
 export async function deleteTechnician(id: number): Promise<void> {
   console.log(`Attempting to delete technician with ID: ${id}`);
   try {
-    const response = await fetchAPI(`/team/${id}/`, {
+    const response = await fetchAPI(`/personnel/${id}/`, {
       method: 'DELETE',
     });
     console.log(`Successfully deleted technician ${id}`, response);
