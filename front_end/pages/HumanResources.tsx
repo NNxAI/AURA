@@ -159,12 +159,16 @@ const HumanResources = () => {
         setSelectedIds(new Set());
         setSelectAll(false);
         setToast({ message: `Successfully deleted ${count} technician${count > 1 ? 's' : ''}`, type: 'success' });
+        setSuccessMessage(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
+        setShowSuccessModal(true);
       } else if (itemToDelete) {
         const numId = parseInt(itemToDelete);
         if (!isNaN(numId)) {
           await deleteTechnician(numId);
           setTechnicians(prev => prev.filter(t => t.id !== itemToDelete));
           setToast({ message: 'Technician deleted successfully', type: 'success' });
+          setSuccessMessage('Technician deleted successfully');
+          setShowSuccessModal(true);
         }
       }
     } catch (error) {
@@ -287,7 +291,8 @@ const HumanResources = () => {
           if (failures > 0) {
             setToast({ message: `Imported ${successCount} technicians. ${failures} failed. Check console.`, type: 'error' });
           } else {
-            setToast({ message: `Successfully imported ${successCount} technicians.`, type: 'success' });
+            setSuccessMessage(`Successfully imported ${successCount} technicians.`);
+            setShowSuccessModal(true);
           }
         } else {
           setToast({ message: 'No valid data found. Check Excel format.', type: 'error' });
@@ -429,6 +434,10 @@ const HumanResources = () => {
     available: true
   });
 
+  // Success Modal State
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTech.firstName || !newTech.lastName || !newTech.phone) {
@@ -470,7 +479,8 @@ const HumanResources = () => {
 
       setShowAddModal(false);
       setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '', available: true });
-      setToast({ message: 'Technician added successfully!', type: 'success' });
+      setSuccessMessage('Technician added successfully!');
+      setShowSuccessModal(true);
     } catch (error) {
       console.error('Failed to add technician:', error);
       setToast({ message: 'Failed to add technician. Please try again.', type: 'error' });
@@ -535,7 +545,7 @@ const HumanResources = () => {
       </div>
 
       {/* Section B: Technician Table */}
-      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
 
         {/* Table Toolbar */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
@@ -950,6 +960,27 @@ const HumanResources = () => {
           </div>
         </div>
       )}
+      {/* Success Modal */}
+      {showSuccessModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-sm overflow-hidden text-center p-6">
+            <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-green-600 dark:text-green-400">
+              <CheckCircle size={32} />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Success!</h3>
+            <p className="text-slate-500 dark:text-slate-400 mb-6">
+              {successMessage}
+            </p>
+            <button
+              onClick={() => setShowSuccessModal(false)}
+              className="w-full px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm transition-colors"
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Example Format Modal */}
       {showExampleModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in" onClick={() => setShowExampleModal(false)}>
