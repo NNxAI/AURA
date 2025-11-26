@@ -130,21 +130,21 @@ const Guide: React.FC<GuideProps> = ({ language }) => {
 
       </div>
 
-      {/* CSV Format Guide */}
-      <div id="csv-format" className="bg-white dark:bg-ocp-cardDark rounded-2xl p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-4">{t.csvGuide.title}</h2>
+      {/* Excel Format Guide */}
+      <div id="excel-format" className="bg-white dark:bg-ocp-cardDark rounded-2xl p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-4">{t.excelGuide.title}</h2>
         <p className="text-slate-600 dark:text-slate-400 mb-4">
-          {t.csvGuide.desc}
+          {t.excelGuide.desc}
         </p>
         <div className="bg-slate-100 dark:bg-slate-800 p-4 rounded-lg font-mono text-sm text-slate-700 dark:text-slate-300 mb-4">
-          {t.csvGuide.format}
+          {t.excelGuide.format}
         </div>
         <div className="space-y-2 text-sm">
           <p className="text-slate-500 dark:text-slate-400">
-            <span className="font-bold text-slate-700 dark:text-slate-300">Example:</span> {t.csvGuide.example}
+            <span className="font-bold text-slate-700 dark:text-slate-300">Example:</span> {t.excelGuide.example}
           </p>
           <p className="text-slate-500 dark:text-slate-400">
-            <span className="font-bold text-slate-700 dark:text-slate-300">Note:</span> {t.csvGuide.roles}
+            <span className="font-bold text-slate-700 dark:text-slate-300">Example:</span> {t.excelGuide.example}
           </p>
         </div>
       </div>

@@ -96,12 +96,11 @@ export const TRANSLATIONS = {
         step2: { title: "Investigation", desc: "Operators review the Digital Twin timeline." },
         step3: { title: "Resolution", desc: "A work order is created and technicians are assigned." }
       },
-      csvGuide: {
-        title: "CSV Import Format",
-        desc: "To bulk import technicians, upload a CSV file with the following columns (no header required):",
+      excelGuide: {
+        title: "Excel Import Format",
+        desc: "To bulk import technicians, upload an Excel file (.xlsx) with the following columns (header optional):",
         format: "Name, Role, Phone Number",
-        example: "John Doe, MECANIQUE, +212 600 000 000",
-        roles: "Valid roles: MECANIQUE, ELECTRIQUE, HYDRAULIQUE, AUTOMATISME, SUPERVISEUR"
+        example: "John Doe, MECANIQUE, +212 600 000 000"
       }
     },
     settings: {
@@ -189,12 +188,11 @@ export const TRANSLATIONS = {
         step2: { title: "Investigation", desc: "Les opérateurs examinent le Jumeau Numérique." },
         step3: { title: "Résolution", desc: "Un ordre de travail est créé et des techniciens sont affectés." }
       },
-      csvGuide: {
-        title: "Format d'Import CSV",
-        desc: "Pour importer des techniciens en masse, téléchargez un fichier CSV avec les colonnes suivantes (sans en-tête requis) :",
+      excelGuide: {
+        title: "Format d'Import Excel",
+        desc: "Pour importer des techniciens en masse, téléchargez un fichier Excel (.xlsx) avec les colonnes suivantes (en-tête optionnel) :",
         format: "Nom, Rôle, Numéro de Téléphone",
-        example: "Jean Dupont, MECANIQUE, +212 600 000 000",
-        roles: "Rôles valides : MECANIQUE, ELECTRIQUE, HYDRAULIQUE, AUTOMATISME, SUPERVISEUR"
+        example: "Jean Dupont, MECANIQUE, +212 600 000 000"
       }
     },
     settings: {

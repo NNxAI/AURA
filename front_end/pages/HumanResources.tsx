@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
 import { getTechnicians, createTechnician, updateTechnician, deleteTechnician, Technician as APITechnician } from '../utils/api';
 import Toast from '../components/Toast';
+import excelExampleImg from '../assets/excel_example.png';
+import { read, utils } from 'xlsx';
 
 interface Technician {
   id: string;
@@ -26,7 +28,10 @@ const HumanResources = () => {
   // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [customRole, setCustomRole] = useState(''); // For manual add
+  const [editCustomRole, setEditCustomRole] = useState(''); // For edit
 
   // Multi-select states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -38,6 +43,7 @@ const HumanResources = () => {
   const [isBulkDelete, setIsBulkDelete] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingTech, setEditingTech] = useState<Technician | null>(null);
+  const [showExampleModal, setShowExampleModal] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   useEffect(() => {
@@ -81,10 +87,16 @@ const HumanResources = () => {
       result = result.filter(tech => tech.role === roleFilter);
     }
 
+    // Apply availability filter
+    if (availabilityFilter !== 'all') {
+      const isAvailable = availabilityFilter === 'available';
+      result = result.filter(tech => tech.available === isAvailable);
+    }
+
     setFilteredTechnicians(result);
     setSelectedIds(new Set()); // Clear selection when filter changes
     setSelectAll(false);
-  }, [searchQuery, roleFilter, technicians]);
+  }, [searchQuery, roleFilter, availabilityFilter, technicians]);
 
   // Get unique roles for filter dropdown
   const uniqueRoles = Array.from(new Set(technicians.map(t => t.role)));
@@ -147,12 +159,16 @@ const HumanResources = () => {
         setSelectedIds(new Set());
         setSelectAll(false);
         setToast({ message: `Successfully deleted ${count} technician${count > 1 ? 's' : ''}`, type: 'success' });
+        setSuccessMessage(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
+        setShowSuccessModal(true);
       } else if (itemToDelete) {
         const numId = parseInt(itemToDelete);
         if (!isNaN(numId)) {
           await deleteTechnician(numId);
           setTechnicians(prev => prev.filter(t => t.id !== itemToDelete));
           setToast({ message: 'Technician deleted successfully', type: 'success' });
+          setSuccessMessage('Technician deleted successfully');
+          setShowSuccessModal(true);
         }
       }
     } catch (error) {
@@ -165,42 +181,63 @@ const HumanResources = () => {
     }
   };
 
-  // --- CSV Upload Logic ---
+  // Helper to validate phone numbers
+  const validatePhone = (phone: string): boolean => {
+    // Removes spaces, dashes, etc. for checking
+    const cleanPhone = phone.replace(/[\s\-\(\)\.]/g, '');
+
+    // Just check if it contains digits, optionally starting with +
+    return /^\+?\d+$/.test(cleanPhone);
+  };
+
+  // --- Excel Upload Logic ---
   const handleFileUpload = async (file: File) => {
     if (!file) return;
 
-    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
-      setToast({ message: 'Please upload a valid CSV file.', type: 'error' });
+    if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+      setToast({ message: 'Please upload a valid Excel file (.xlsx or .xls).', type: 'error' });
       return;
     }
 
     const reader = new FileReader();
     reader.onload = async (e) => {
-      const text = e.target?.result as string;
-      if (!text) return;
+      const data = e.target?.result;
+      if (!data) return;
 
-      const lines = text.split('\n');
-      const promises = [];
-      let successCount = 0;
+      try {
+        const workbook = read(data, { type: 'array' });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const jsonData = utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
 
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!line.trim()) continue;
+        const promises = [];
+        let successCount = 0;
 
-        // Handle both comma and semicolon delimiters
-        const delimiter = line.includes(';') ? ';' : ',';
-        const cols = line.split(delimiter).map(c => c.trim());
+        // Skip header row if it exists
+        const startIndex = (jsonData.length > 0 && (jsonData[0][0]?.toString().toLowerCase().includes('name') || jsonData[0][0]?.toString().toLowerCase().includes('nom'))) ? 1 : 0;
 
-        // Skip header row
-        if (i === 0 && (cols[0].toLowerCase().includes('name') || cols[0].toLowerCase().includes('nom'))) continue;
+        for (let i = startIndex; i < jsonData.length; i++) {
+          const row = jsonData[i];
+          if (!row || row.length < 3) continue;
 
-        if (cols.length >= 3) {
-          const nameParts = cols[0].split(' ');
+          const name = row[0]?.toString().trim();
+          const roleRaw = row[1]?.toString().trim().toUpperCase();
+          const phone = row[2]?.toString().trim();
+
+          if (!name || !roleRaw || !phone) continue;
+
+          // Validate phone
+          if (!validatePhone(phone)) {
+            console.warn(`Skipping ${name}: Invalid phone number ${phone}`);
+            continue; // Skip invalid phone numbers
+          }
+
+          const nameParts = name.split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || 'Unknown';
 
           // Map common role names to backend enums
-          let role = cols[1].toUpperCase();
+          let role = roleRaw;
           if (role.includes('MECH') || role.includes('MÉC')) role = 'MECANIQUE';
           else if (role.includes('ELEC')) role = 'ELECTRIQUE';
           else if (role.includes('HYDR')) role = 'HYDRAULIQUE';
@@ -210,15 +247,16 @@ const HumanResources = () => {
           // Default to MECANIQUE if unknown, to prevent failure
           const validRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
           if (!validRoles.includes(role)) {
-            console.warn(`Unknown role "${cols[1]}", defaulting to MECANIQUE`);
-            role = 'MECANIQUE';
+            // Allow custom roles from Excel
+            // console.warn(`Unknown role "${roleRaw}", defaulting to MECANIQUE`);
+            // role = 'MECANIQUE';
           }
 
           const techData = {
             first_name: firstName,
             last_name: lastName,
             specialization: role as any,
-            phone_number: cols[2],
+            phone_number: phone,
             email: `${firstName.toLowerCase()}.${lastName.toLowerCase().replace(/\s+/g, '')}@ocp.ma`,
             available: true
           };
@@ -232,36 +270,40 @@ const HumanResources = () => {
               })
           );
         }
-      }
 
-      if (promises.length > 0) {
-        setLoading(true);
-        const results = await Promise.allSettled(promises);
-        const failures = results.filter(r => r.status === 'rejected').length;
+        if (promises.length > 0) {
+          setLoading(true);
+          const results = await Promise.allSettled(promises);
+          const failures = results.filter(r => r.status === 'rejected').length;
 
-        // Refresh list from backend
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
-        setLoading(false);
+          // Refresh list from backend
+          const data = await getTechnicians();
+          const transformed: Technician[] = data.map((tech) => ({
+            id: tech.id?.toString() || 'N/A',
+            name: `${tech.first_name} ${tech.last_name}`,
+            role: tech.specialization,
+            phone: tech.phone_number,
+            available: tech.available ?? true,
+          }));
+          setTechnicians(transformed);
+          setLoading(false);
 
-        if (failures > 0) {
-          setToast({ message: `Imported ${successCount} technicians. ${failures} failed. Check console.`, type: 'error' });
+          if (failures > 0) {
+            setToast({ message: `Imported ${successCount} technicians. ${failures} failed. Check console.`, type: 'error' });
+          } else {
+            setSuccessMessage(`Successfully imported ${successCount} technicians.`);
+            setShowSuccessModal(true);
+          }
         } else {
-          setToast({ message: `Successfully imported ${successCount} technicians.`, type: 'success' });
+          setToast({ message: 'No valid data found. Check Excel format.', type: 'error' });
         }
-      } else {
-        setToast({ message: 'No valid data found. Check CSV format.', type: 'error' });
+      } catch (error) {
+        console.error('Error parsing Excel file:', error);
+        setToast({ message: 'Failed to parse Excel file.', type: 'error' });
       }
     };
 
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   };
 
   const onDragOver = (e: React.DragEvent) => {
@@ -295,6 +337,13 @@ const HumanResources = () => {
     const tech = technicians.find(t => t.id === id);
     if (tech) {
       setEditingTech(tech);
+      // Check if role is standard
+      const standardRoles = ['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'];
+      if (!standardRoles.includes(tech.role)) {
+        setEditCustomRole(tech.role);
+      } else {
+        setEditCustomRole('');
+      }
       setShowEditModal(true);
     }
   };
@@ -304,16 +353,27 @@ const HumanResources = () => {
     if (!editingTech) return;
 
     try {
+      if (!validatePhone(editingTech.phone)) {
+        setToast({ message: 'Invalid phone number. Must contain only digits.', type: 'error' });
+        return;
+      }
+
       const nameParts = editingTech.name.split(' ');
       const firstName = nameParts[0];
       const lastName = nameParts.slice(1).join(' ');
+
+      const finalRole = editingTech.role === 'OTHER' ? editCustomRole : editingTech.role;
+      if (!finalRole) {
+        setToast({ message: 'Please specify the role', type: 'error' });
+        return;
+      }
 
       const numId = parseInt(editingTech.id);
       if (!isNaN(numId)) {
         await updateTechnician(numId, {
           first_name: firstName,
           last_name: lastName,
-          specialization: editingTech.role as any,
+          specialization: finalRole as any,
           phone_number: editingTech.phone,
           available: editingTech.available
         });
@@ -339,6 +399,30 @@ const HumanResources = () => {
     }
   };
 
+  const toggleAvailability = async (tech: Technician) => {
+    try {
+      const numId = parseInt(tech.id);
+      if (isNaN(numId)) return;
+
+      const newStatus = !tech.available;
+
+      // Optimistic update
+      setTechnicians(prev => prev.map(t =>
+        t.id === tech.id ? { ...t, available: newStatus } : t
+      ));
+
+      await updateTechnician(numId, { available: newStatus });
+      setToast({ message: `Technician marked as ${newStatus ? 'Available' : 'Unavailable'}`, type: 'success' });
+    } catch (error) {
+      console.error('Failed to update availability:', error);
+      // Revert on failure
+      setTechnicians(prev => prev.map(t =>
+        t.id === tech.id ? { ...t, available: !tech.available } : t
+      ));
+      setToast({ message: 'Failed to update availability', type: 'error' });
+    }
+  };
+
   // --- Manual Add Logic ---
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTech, setNewTech] = useState({
@@ -350,10 +434,25 @@ const HumanResources = () => {
     available: true
   });
 
+  // Success Modal State
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTech.firstName || !newTech.lastName || !newTech.phone) {
-      alert('Please fill in all required fields');
+      setToast({ message: 'Please fill in all required fields', type: 'error' });
+      return;
+    }
+
+    if (!validatePhone(newTech.phone)) {
+      setToast({ message: 'Invalid phone number. Must contain only digits.', type: 'error' });
+      return;
+    }
+
+    const finalRole = newTech.role === 'OTHER' ? customRole : newTech.role;
+    if (!finalRole) {
+      setToast({ message: 'Please specify the role', type: 'error' });
       return;
     }
 
@@ -361,7 +460,7 @@ const HumanResources = () => {
       await createTechnician({
         first_name: newTech.firstName,
         last_name: newTech.lastName,
-        specialization: newTech.role as any,
+        specialization: finalRole as any,
         phone_number: newTech.phone,
         email: newTech.email || `${newTech.firstName.toLowerCase()}.${newTech.lastName.toLowerCase()}@ocp.ma`,
         available: newTech.available
@@ -380,7 +479,8 @@ const HumanResources = () => {
 
       setShowAddModal(false);
       setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '', available: true });
-      setToast({ message: 'Technician added successfully!', type: 'success' });
+      setSuccessMessage('Technician added successfully!');
+      setShowSuccessModal(true);
     } catch (error) {
       console.error('Failed to add technician:', error);
       setToast({ message: 'Failed to add technician. Please try again.', type: 'error' });
@@ -422,19 +522,22 @@ const HumanResources = () => {
           type="file"
           ref={fileInputRef}
           className="hidden"
-          accept=".csv"
+          accept=".xlsx, .xls"
           onChange={onFileSelect}
         />
 
         <div className="p-4 bg-slate-100 dark:bg-slate-800 rounded-full mb-4 text-ocp-green">
           <UploadCloud size={32} />
         </div>
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technician Roster</h3>
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technicians List</h3>
         <p className="text-slate-500 dark:text-slate-400 mt-1 mb-4 max-w-sm text-sm">
-          Drag & Drop a CSV file here, or click to browse.<br />
-          <Link to="/guide#csv-format" className="text-xs text-ocp-green hover:underline mt-1 inline-block">
-            View detailed CSV format guide
-          </Link>
+          Drag & Drop an Excel file here, or click to browse.<br />
+          <button
+            onClick={(e) => { e.stopPropagation(); setShowExampleModal(true); }}
+            className="text-xs text-ocp-green hover:underline mt-1 inline-block bg-transparent border-none cursor-pointer"
+          >
+            View example format
+          </button>
         </p>
         <button className="px-5 py-2 bg-ocp-green hover:bg-green-700 text-white text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-2 pointer-events-none">
           <FileUp size={16} /> Select File
@@ -442,12 +545,12 @@ const HumanResources = () => {
       </div>
 
       {/* Section B: Technician Table */}
-      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
 
         {/* Table Toolbar */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
           <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-            <Users size={18} /> Active Technicians ({filteredTechnicians.length})
+            <Users size={18} /> Technicians ({filteredTechnicians.length})
           </h3>
           <div className="flex gap-2 w-full sm:w-auto">
             <div className="relative flex-1 sm:flex-none">
@@ -469,8 +572,30 @@ const HumanResources = () => {
                 {roleFilter !== 'all' && <span className="w-2 h-2 bg-ocp-green rounded-full"></span>}
               </button>
               {showFilterDropdown && (
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10">
+                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10 max-h-80 overflow-y-auto">
+                  <div className="p-2 border-b border-slate-100 dark:border-slate-700">
+                    <p className="px-3 py-1 text-xs font-bold text-slate-400 uppercase">Availability</p>
+                    <button
+                      onClick={() => { setAvailabilityFilter('all'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'all' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      All Statuses
+                    </button>
+                    <button
+                      onClick={() => { setAvailabilityFilter('available'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'available' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      Available
+                    </button>
+                    <button
+                      onClick={() => { setAvailabilityFilter('unavailable'); setShowFilterDropdown(false); }}
+                      className={`w-full text-left px-3 py-2 rounded text-sm ${availabilityFilter === 'unavailable' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                    >
+                      Unavailable
+                    </button>
+                  </div>
                   <div className="p-2">
+                    <p className="px-3 py-1 text-xs font-bold text-slate-400 uppercase">Role</p>
                     <button
                       onClick={() => { setRoleFilter('all'); setShowFilterDropdown(false); }}
                       className={`w-full text-left px-3 py-2 rounded text-sm ${roleFilter === 'all' ? 'bg-ocp-green text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
@@ -555,7 +680,6 @@ const HumanResources = () => {
                         </div>
                         <div>
                           <p className="font-bold text-slate-900 dark:text-white">{tech.name}</p>
-                          <p className="text-xs text-slate-400">ID: {tech.id.length > 8 ? 'EXT-CSV' : tech.id}</p>
                         </div>
                       </div>
                     </td>
@@ -565,15 +689,21 @@ const HumanResources = () => {
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      {tech.available ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full text-xs font-bold">
-                          <CheckCircle size={12} /> Available
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-full text-xs font-bold">
-                          <XCircle size={12} /> Unavailable
-                        </span>
-                      )}
+                      <button
+                        onClick={() => toggleAvailability(tech)}
+                        className="focus:outline-none hover:opacity-80 transition-opacity"
+                        title="Click to toggle availability"
+                      >
+                        {tech.available ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full text-xs font-bold">
+                            <CheckCircle size={12} /> Available
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-full text-xs font-bold">
+                            <XCircle size={12} /> Unavailable
+                          </span>
+                        )}
+                      </button>
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono">
                       <div className="flex items-center gap-2">
@@ -644,7 +774,7 @@ const HumanResources = () => {
                 <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
                 <select
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
-                  value={newTech.role}
+                  value={newTech.role === 'OTHER' || !['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(newTech.role) ? 'OTHER' : newTech.role}
                   onChange={e => setNewTech({ ...newTech, role: e.target.value })}
                 >
                   <option value="MECANIQUE">MECANIQUE</option>
@@ -652,7 +782,17 @@ const HumanResources = () => {
                   <option value="HYDRAULIQUE">HYDRAULIQUE</option>
                   <option value="AUTOMATISME">AUTOMATISME</option>
                   <option value="SUPERVISEUR">SUPERVISEUR</option>
+                  <option value="OTHER">Other (Specify)</option>
                 </select>
+                {(newTech.role === 'OTHER') && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom role"
+                    className="w-full mt-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={customRole}
+                    onChange={e => setCustomRole(e.target.value)}
+                  />
+                )}
               </div>
 
               <div>
@@ -756,7 +896,7 @@ const HumanResources = () => {
                 <label className="block text-xs font-bold text-slate-500 mb-1">Role / Specialization</label>
                 <select
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
-                  value={editingTech.role}
+                  value={['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(editingTech.role) ? editingTech.role : 'OTHER'}
                   onChange={e => setEditingTech({ ...editingTech, role: e.target.value })}
                 >
                   <option value="MECANIQUE">MECANIQUE</option>
@@ -764,7 +904,17 @@ const HumanResources = () => {
                   <option value="HYDRAULIQUE">HYDRAULIQUE</option>
                   <option value="AUTOMATISME">AUTOMATISME</option>
                   <option value="SUPERVISEUR">SUPERVISEUR</option>
+                  <option value="OTHER">Other (Specify)</option>
                 </select>
+                {(!['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].includes(editingTech.role) || editingTech.role === 'OTHER') && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom role"
+                    className="w-full mt-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                    value={editCustomRole}
+                    onChange={e => setEditCustomRole(e.target.value)}
+                  />
+                )}
               </div>
 
               <div>
@@ -810,6 +960,60 @@ const HumanResources = () => {
           </div>
         </div>
       )}
+      {/* Success Modal */}
+      {showSuccessModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-sm overflow-hidden text-center p-6">
+            <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-4 text-green-600 dark:text-green-400">
+              <CheckCircle size={32} />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Success!</h3>
+            <p className="text-slate-500 dark:text-slate-400 mb-6">
+              {successMessage}
+            </p>
+            <button
+              onClick={() => setShowSuccessModal(false)}
+              className="w-full px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm transition-colors"
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Example Format Modal */}
+      {showExampleModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in" onClick={() => setShowExampleModal(false)}>
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Excel Format Example</h3>
+              <button onClick={() => setShowExampleModal(false)} className="text-slate-400 hover:text-slate-600">
+                &times;
+              </button>
+            </div>
+            <div className="p-6">
+              <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
+                Your Excel file should match the format below. No header row is required, but if present, it will be skipped if it contains "Name".
+              </p>
+              <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden shadow-sm">
+                <img src={excelExampleImg} alt="Excel Format Example" className="w-full h-auto" />
+              </div>
+              <div className="mt-4 text-xs text-slate-500">
+                <p><strong>Columns:</strong> Name, Role, Phone Number</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 flex justify-end">
+              <button
+                onClick={() => setShowExampleModal(false)}
+                className="px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {toast && (
         <Toast
