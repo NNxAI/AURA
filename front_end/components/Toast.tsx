@@ -18,10 +18,10 @@ const Toast: React.FC<ToastProps> = ({ message, type, onClose, duration = 3000 }
     }, [duration, onClose]);
 
     return (
-        <div className="fixed bottom-4 right-4 z-50 animate-fade-in-up">
+        <div className="fixed bottom-4 right-4 z-[100] animate-fade-in-up">
             <div className={`flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border ${type === 'success'
-                    ? 'bg-white dark:bg-slate-800 border-green-200 dark:border-green-900 text-green-700 dark:text-green-400'
-                    : 'bg-white dark:bg-slate-800 border-red-200 dark:border-red-900 text-red-700 dark:text-red-400'
+                ? 'bg-white dark:bg-slate-800 border-green-200 dark:border-green-900 text-green-700 dark:text-green-400'
+                : 'bg-white dark:bg-slate-800 border-red-200 dark:border-red-900 text-red-700 dark:text-red-400'
                 }`}>
                 {type === 'success' ? <CheckCircle size={20} /> : <XCircle size={20} />}
                 <p className="font-medium text-sm">{message}</p>
