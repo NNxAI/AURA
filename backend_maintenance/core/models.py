@@ -77,3 +77,22 @@ class TrainingFeedback(models.Model):
 
     def __str__(self):
         return f"Feedback {self.corrected_label} - {self.created_at}"
+
+class Alert(models.Model):
+    SEVERITY_CHOICES = [
+        ('Critical', 'Critical'),
+        ('Warning', 'Warning'),
+        ('Optimal', 'Optimal'),
+    ]
+
+    asset_id = models.CharField(max_length=100)
+    timestamp = models.DateTimeField(auto_now_add=True)
+    temperature = models.FloatField()
+    vibration = models.FloatField()
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES)
+
+    class Meta:
+        ordering = ['-timestamp']
+
+    def __str__(self):
+        return f"Alert {self.asset_id} - {self.severity} ({self.timestamp})"

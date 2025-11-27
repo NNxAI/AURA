@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import { ChartData, ChartOptions } from 'chart.js';
-import { getAlerts, createAlert, AlertLog as APIAlertLog } from '../utils/api';
+import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician } from '../utils/api';
 
 // --- Types & Interfaces ---
 
@@ -52,34 +52,48 @@ const getIssueLabel = (severity: Severity, temp: number, vib: number) => {
 };
 
 // --- SMART DISPATCH LOGIC ---
-const getTechnicianRecommendation = (alert: AlertLog) => {
-  // Logic: Overheating -> Ahmed Benali
+const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[]) => {
+  const availableTechs = technicians.filter(t => t.available);
+
+  let match: Technician | undefined;
+  let reason = '';
+  let color = 'bg-slate-100 text-slate-700';
+
+  // Logic: Overheating -> Electrical / Automation
   if (alert.temp > 90) {
-    return {
-      name: 'Ahmed Benali',
-      role: 'Senior Electrician',
-      initials: 'AB',
-      color: 'bg-blue-100 text-blue-700',
-      reason: 'Specialist in thermal regulation and high-voltage cutoffs.'
-    };
+    match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
+    reason = 'Specialist in thermal regulation and high-voltage cutoffs.';
+    color = 'bg-blue-100 text-blue-700';
   }
-  // Logic: Vibration -> Sarah Idrissi
+  // Logic: Vibration -> Mechanical
   else if (alert.vibration > 8) {
+    match = availableTechs.find(t => t.specialization === 'MECANIQUE');
+    reason = 'Expert in rotary equipment and bearing diagnostics.';
+    color = 'bg-purple-100 text-purple-700';
+  }
+
+  // Default fallback if specific specialist not found
+  if (!match) {
+    match = availableTechs.find(t => t.specialization === 'SUPERVISEUR') || availableTechs[0];
+    reason = 'Available for general maintenance and inspection.';
+  }
+
+  if (!match) {
     return {
-      name: 'Sarah Idrissi',
-      role: 'Lead Mechanic',
-      initials: 'SI',
-      color: 'bg-purple-100 text-purple-700',
-      reason: 'Expert in rotary equipment and bearing diagnostics.'
+      name: 'Unassigned',
+      role: 'N/A',
+      initials: 'NA',
+      color: 'bg-gray-100 text-gray-500',
+      reason: 'No available technicians found in roster.'
     };
   }
-  // Default -> Youssef
+
   return {
-    name: 'Youssef El Fassi',
-    role: 'General Technician',
-    initials: 'YF',
-    color: 'bg-slate-100 text-slate-700',
-    reason: 'Available for general maintenance and inspection.'
+    name: `${match.first_name} ${match.last_name}`,
+    role: match.specialization,
+    initials: `${match.first_name[0]}${match.last_name[0]}`,
+    color: color,
+    reason: reason
   };
 };
 
@@ -102,17 +116,22 @@ const formatExactTime = (timestamp: string) => {
 
 const Alerts = () => {
   const [data, setData] = useState<AlertLog[]>([]);
+  const [technicians, setTechnicians] = useState<Technician[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedAlert, setSelectedAlert] = useState<AlertLog | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState(false);
 
-  // Fetch alerts from backend
+  // Fetch alerts and technicians from backend
   useEffect(() => {
-    const fetchAlerts = async () => {
+    const fetchData = async () => {
       try {
-        const alerts = await getAlerts();
+        const [alertsData, techniciansData] = await Promise.all([
+          getAlerts(),
+          getTechnicians()
+        ]);
+
         // Transform API data to component format
-        const transformedAlerts: AlertLog[] = alerts.map((alert) => ({
+        const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
           id: alert.id?.toString() || 'N/A',
           assetId: alert.asset_id,
           timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Just now',
@@ -121,9 +140,11 @@ const Alerts = () => {
           vibration: alert.vibration,
           severity: alert.severity,
         }));
+
         setData(transformedAlerts);
+        setTechnicians(techniciansData);
       } catch (error) {
-        console.error('Failed to fetch alerts:', error);
+        console.error('Failed to fetch data:', error);
         // Fallback to mock data if API fails
         setData([
           { id: 'LOG-001', assetId: 'Ventilator C-07', timestamp: '10 mins ago', exactTime: '10:42 AM', temp: 92.4, vibration: 4.5, severity: 'Critical' },
@@ -134,7 +155,7 @@ const Alerts = () => {
       }
     };
 
-    fetchAlerts();
+    fetchData();
   }, []);
 
   // Reset feedback state when a new alert is opened
@@ -171,7 +192,7 @@ const Alerts = () => {
     scales: { x: { display: false }, y: { display: false } },
   };
 
-  const technician = selectedAlert ? getTechnicianRecommendation(selectedAlert) : null;
+  const technician = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
 
   return (
     <div className="relative min-h-full pb-10 animate-fade-in font-sans">

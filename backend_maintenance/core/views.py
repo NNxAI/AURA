@@ -9,8 +9,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
 from .serializers import SensorDataInputSerializer, PersonnelSerializer
-from .models import MaintenancePersonnel, TrainingFeedback
-from .serializers import SensorDataInputSerializer, PersonnelSerializer, TrainingFeedbackSerializer
+from .serializers import SensorDataInputSerializer, PersonnelSerializer, TrainingFeedbackSerializer, AlertSerializer
+from .models import MaintenancePersonnel, TrainingFeedback, Alert
 
 # ==========================================
 # 1. CHARGEMENT DES MODÈLES (Random Forest)
@@ -179,6 +179,17 @@ def predict_status_api(request):
                         "auto_message": f"URGENT : Panne {raw_label} critique. Aucun technicien dispo. Contacter le superviseur."
                     }
 
+                # Create Alert Record
+                try:
+                    Alert.objects.create(
+                        asset_id="Moteur Principal", # Default for now, or pass from request
+                        temperature=data['temperature_motor'],
+                        vibration=data['vibration_motor'],
+                        severity='Critical' if confidence > 80 else 'Warning'
+                    )
+                except Exception as e:
+                    print(f"Failed to create alert: {e}")
+
             # 4. Réponse API
             return Response({
                 "status": final_status,
@@ -246,3 +257,8 @@ class FeedbackManagementViewSet(viewsets.ModelViewSet):
     queryset = TrainingFeedback.objects.all().order_by('-created_at')
     serializer_class = TrainingFeedbackSerializer
     permission_classes = [IsAuthenticated]
+
+class AlertViewSet(viewsets.ModelViewSet):
+    queryset = Alert.objects.all().order_by('-timestamp')
+    serializer_class = AlertSerializer
+    permission_classes = [] # Allow open access for now, similar to PersonnelViewSet

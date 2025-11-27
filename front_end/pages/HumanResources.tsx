@@ -19,6 +19,8 @@ interface Technician {
 const HumanResources = () => {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const topScrollRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
 
   // Fetch technicians from backend
@@ -43,6 +45,8 @@ const HumanResources = () => {
   const [isBulkDelete, setIsBulkDelete] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingTech, setEditingTech] = useState<Technician | null>(null);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [selectedTech, setSelectedTech] = useState<Technician | null>(null);
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -96,7 +100,37 @@ const HumanResources = () => {
     setFilteredTechnicians(result);
     setSelectedIds(new Set()); // Clear selection when filter changes
     setSelectAll(false);
+    setSelectAll(false);
   }, [searchQuery, roleFilter, availabilityFilter, technicians]);
+
+  // Sync top scrollbar width and position
+  useEffect(() => {
+    const syncWidth = () => {
+      if (tableContainerRef.current && topScrollRef.current) {
+        const tableWidth = tableContainerRef.current.scrollWidth;
+        const spacer = topScrollRef.current.firstElementChild as HTMLDivElement;
+        if (spacer) {
+          spacer.style.width = `${tableWidth}px`;
+        }
+      }
+    };
+
+    syncWidth();
+    window.addEventListener('resize', syncWidth);
+    return () => window.removeEventListener('resize', syncWidth);
+  }, [technicians, filteredTechnicians]);
+
+  const handleTableScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (topScrollRef.current) {
+      topScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
+    }
+  };
+
+  const handleTopScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (tableContainerRef.current) {
+      tableContainerRef.current.scrollLeft = e.currentTarget.scrollLeft;
+    }
+  };
 
   // Get unique roles for filter dropdown
   const uniqueRoles = Array.from(new Set(technicians.map(t => t.role)));
@@ -158,7 +192,6 @@ const HumanResources = () => {
         setTechnicians(transformed);
         setSelectedIds(new Set());
         setSelectAll(false);
-        setToast({ message: `Successfully deleted ${count} technician${count > 1 ? 's' : ''}`, type: 'success' });
         setSuccessMessage(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
         setShowSuccessModal(true);
       } else if (itemToDelete) {
@@ -166,7 +199,6 @@ const HumanResources = () => {
         if (!isNaN(numId)) {
           await deleteTechnician(numId);
           setTechnicians(prev => prev.filter(t => t.id !== itemToDelete));
-          setToast({ message: 'Technician deleted successfully', type: 'success' });
           setSuccessMessage('Technician deleted successfully');
           setShowSuccessModal(true);
         }
@@ -393,13 +425,14 @@ const HumanResources = () => {
         }));
         setTechnicians(transformed);
         setToast({ message: 'Technician updated successfully', type: 'success' });
+
+        // Only close on success
+        setShowEditModal(false);
+        setEditingTech(null);
       }
     } catch (error) {
       console.error('Failed to update:', error);
       setToast({ message: 'Failed to update. Please try again.', type: 'error' });
-    } finally {
-      setShowEditModal(false);
-      setEditingTech(null);
     }
   };
 
@@ -638,20 +671,25 @@ const HumanResources = () => {
         )}
 
         {/* Table Content */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        {/* Table Content */}
+        <div
+          ref={tableContainerRef}
+          id="table-container"
+          className="overflow-x-auto"
+          onScroll={handleTableScroll}
+        >
+          <table className="w-full text-left text-sm min-w-[1000px]">
             <thead className="bg-slate-50/50 dark:bg-slate-800/30 text-slate-500 dark:text-slate-400 font-medium border-b border-slate-100 dark:border-slate-700">
               <tr>
-                <th className="px-6 py-4 w-12">
-                  <button onClick={handleSelectAll} className="text-slate-600 dark:text-slate-300">
+                <th className="px-6 py-4 w-12 cursor-pointer" onClick={handleSelectAll}>
+                  <div className="text-slate-600 dark:text-slate-300 flex items-center justify-center">
                     {selectAll ? <CheckSquare size={18} /> : <Square size={18} />}
-                  </button>
+                  </div>
                 </th>
                 <th className="px-6 py-4">Technician Name</th>
                 <th className="px-6 py-4">Role</th>
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4">Phone Number</th>
-                <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50 dark:divide-slate-700/30">
@@ -671,11 +709,15 @@ const HumanResources = () => {
                 </tr>
               ) : (
                 filteredTechnicians.map((tech) => (
-                  <tr key={tech.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group">
-                    <td className="px-6 py-4">
-                      <button onClick={() => handleSelectOne(tech.id)} className="text-slate-600 dark:text-slate-300">
+                  <tr
+                    key={tech.id}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group cursor-pointer"
+                    onClick={() => { setSelectedTech(tech); setShowDetailsModal(true); }}
+                  >
+                    <td className="px-6 py-4 cursor-pointer" onClick={(e) => { e.stopPropagation(); handleSelectOne(tech.id); }}>
+                      <div className="text-slate-600 dark:text-slate-300 flex items-center justify-center">
                         {selectedIds.has(tech.id) ? <CheckSquare size={18} className="text-ocp-green" /> : <Square size={18} />}
-                      </button>
+                      </div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
@@ -692,9 +734,9 @@ const HumanResources = () => {
                         <BadgeCheck size={12} className="text-ocp-green" /> {tech.role}
                       </span>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                       <button
-                        onClick={() => toggleAvailability(tech)}
+                        onClick={(e) => { e.stopPropagation(); toggleAvailability(tech); }}
                         className="focus:outline-none hover:opacity-80 transition-opacity"
                         title="Click to toggle availability"
                       >
@@ -714,29 +756,25 @@ const HumanResources = () => {
                         <Phone size={14} className="text-slate-400" /> {tech.phone}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleEdit(tech.id)}
-                          className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                          title="Modify Details"
-                        >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(tech.id)}
-                          className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
-                          title="Remove Technician"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
+
                   </tr>
                 ))
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Floating Bottom Scrollbar */}
+        <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-center pointer-events-none">
+          <div className="w-full max-w-6xl pointer-events-auto">
+            <div
+              ref={topScrollRef}
+              className="overflow-x-auto bg-white/90 dark:bg-ocp-cardDark/90 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 py-1"
+              onScroll={handleTopScroll}
+            >
+              <div className="h-2"></div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1025,6 +1063,84 @@ const HumanResources = () => {
           type={toast.type}
           onClose={() => setToast(null)}
         />
+      )}
+      {/* Details Modal */}
+      {showDetailsModal && selectedTech && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[80] p-4 animate-fade-in" onClick={() => setShowDetailsModal(false)}>
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Technician Details</h3>
+              <button onClick={() => setShowDetailsModal(false)} className="text-slate-400 hover:text-slate-600 p-2 -mr-2 text-2xl leading-none">
+                &times;
+              </button>
+            </div>
+            <div className="p-6 space-y-6">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-xl font-bold text-slate-600 dark:text-slate-300">
+                  {selectedTech.name.charAt(0)}
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">{selectedTech.name}</h2>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700 mt-1">
+                    <BadgeCheck size={12} className="text-ocp-green" /> {selectedTech.role}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-700">
+                  <p className="text-xs text-slate-500 uppercase font-bold mb-1">Phone</p>
+                  <p className="text-slate-900 dark:text-white font-mono flex items-center gap-2">
+                    <Phone size={14} className="text-slate-400" /> {selectedTech.phone}
+                  </p>
+                </div>
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-700">
+                  <p className="text-xs text-slate-500 uppercase font-bold mb-1">Status</p>
+                  <div className="flex items-center">
+                    {selectedTech.available ? (
+                      <span className="text-green-600 dark:text-green-400 font-bold flex items-center gap-1">
+                        <CheckCircle size={14} /> Available
+                      </span>
+                    ) : (
+                      <span className="text-slate-500 dark:text-slate-400 font-bold flex items-center gap-1">
+                        <XCircle size={14} /> Unavailable
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 pt-2">
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => {
+                      setShowDetailsModal(false);
+                      handleEdit(selectedTech.id);
+                    }}
+                    className="flex-1 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-bold rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Edit size={18} /> Modify
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowDetailsModal(false);
+                      handleDelete(selectedTech.id);
+                    }}
+                    className="flex-1 px-4 py-2 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 font-bold rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Trash2 size={18} /> Delete
+                  </button>
+                </div>
+                <button
+                  onClick={() => setShowDetailsModal(false)}
+                  className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

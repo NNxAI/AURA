@@ -1,11 +1,12 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import predict_status_api, PersonnelViewSet, submit_feedback_api, FeedbackManagementViewSet
+from .views import predict_status_api, PersonnelViewSet, submit_feedback_api, FeedbackManagementViewSet, AlertViewSet
 from .views import predict_status_api, PersonnelViewSet, submit_feedback_api
 
 router = DefaultRouter()
 router.register(r'personnel', PersonnelViewSet)
 router.register(r'feedbacks', FeedbackManagementViewSet)
+router.register(r'alerts', AlertViewSet)
 urlpatterns = [
     # L'IA qui prédit
     path('predict/', predict_status_api, name='predict'),

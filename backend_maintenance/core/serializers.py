@@ -1,6 +1,5 @@
 from rest_framework import serializers
-from .models import SensorData, MaintenancePersonnel 
-from .models import TrainingFeedback 
+from .models import SensorData, MaintenancePersonnel, TrainingFeedback, Alert
 
 class SensorDataInputSerializer(serializers.Serializer):
     current_intensity = serializers.FloatField(required=True)
@@ -10,8 +9,6 @@ class SensorDataInputSerializer(serializers.Serializer):
     vibration_opposite = serializers.FloatField(required=True)
     opening_flaps = serializers.FloatField(required=True)
 
-
-
 class PersonnelSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaintenancePersonnel
@@ -20,4 +17,9 @@ class PersonnelSerializer(serializers.ModelSerializer):
 class TrainingFeedbackSerializer(serializers.ModelSerializer):
     class Meta:
         model = TrainingFeedback
+        fields = '__all__'
+
+class AlertSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Alert
         fields = '__all__'
