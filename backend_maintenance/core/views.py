@@ -1,19 +1,31 @@
 import os
 import joblib
+import pandas as pd
 import numpy as np
 from openai import OpenAI
 from django.conf import settings
 from rest_framework import status, viewsets, serializers
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
-from .serializers import SensorDataInputSerializer, PersonnelSerializer
-from .serializers import SensorDataInputSerializer, PersonnelSerializer, TrainingFeedbackSerializer, AlertSerializer
-from .models import MaintenancePersonnel, TrainingFeedback, Alert
+
+# Imports locaux
+from .serializers import (
+    SensorDataInputSerializer, 
+    PersonnelSerializer, 
+    TrainingFeedbackSerializer, 
+    AlertSerializer
+)
+from .models import (
+    MaintenancePersonnel, 
+    TrainingFeedback, 
+    SensorData, 
+    Alert
+)
 
 # ==========================================
-# 1. CHARGEMENT DES MODÈLES (Random Forest)
+# 1. CHARGEMENT DES MODÈLES
 # ==========================================
 MODELS_DIR = os.path.join(settings.BASE_DIR, 'core/ml_models')
 
@@ -21,192 +33,232 @@ try:
     model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
     scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
     encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
-    print(f"✅ Modèles IA chargés avec succès.")
+    
+    # On charge la liste des features pour être sûr de l'ordre
+    # (Créé lors de l'entraînement optimisé)
+    features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
+    if os.path.exists(features_path):
+        model_features = joblib.load(features_path)
+    else:
+        # Fallback si le fichier n'existe pas encore (anciens modèles)
+        model_features = [
+            'current_intensity', 'temperature_motor', 'vibration_motor',
+            'temperature_opposite', 'vibration_opposite', 'opening_flaps'
+        ]
+        
+    print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
 except Exception as e:
     print(f"⚠️ Erreur chargement modèles : {e}")
     model = None
+    model_features = []
 
 # ==========================================
-# 2. FONCTION INTELLIGENTE (OLLAMA LOCAL)
+# 2. INTELLIGENCE ARTIFICIELLE (OLLAMA)
 # ==========================================
-from openai import OpenAI
-
-def get_ai_advice(sensor_data, confidence, status_label):
+def get_ai_advice(sensor_data, confidence, status_label, raw_label):
     """
-    Appelle Ollama (Qwen 2.5) pour générer un diagnostic ou un conseil.
+    Génère le conseil textuel via LLM.
     """
-    # Configuration
-    OLLAMA_URL = "http://backend_ollama:11434/v1"  # Assurez-vous que c'est le bon nom du service Docker
+    OLLAMA_URL = "http://backend_ollama:11434/v1"
     MODEL_NAME = "qwen2.5:1.5b"
 
-    # 1. Formatage des données (Extraction sécurisée avec valeurs par défaut)
     intensite = sensor_data.get('current_intensity', 0)
     temp_mot = sensor_data.get('temperature_motor', 0)
     vib_mot = sensor_data.get('vibration_motor', 0)
+    temp_opp = sensor_data.get('temperature_opposite', 0)
+    vib_opp = sensor_data.get('vibration_opposite', 0)
     volets = sensor_data.get('opening_flaps', 0)
 
-    # Création du bloc de texte pour l'IA
+    # Contexte physique pour le LLM
+    context_note = ""
+    if vib_mot > 7: context_note += "Vibration Moteur Critique (>7mm/s). "
+    if temp_mot > 85: context_note += "Surchauffe Moteur (>85°C). "
+    
     formatted_data = (
-        f"- Température Moteur : {temp_mot}°C\n"
-        f"- Ouverture Volets : {volets}%\n"
-        f"- Vibration : {vib_mot} mm/s\n"
-        f"- Intensité : {intensite} A"
+        f"Moteur: {temp_mot}°C, {vib_mot} mm/s\n"
+        f"Opposé: {temp_opp}°C, {vib_opp} mm/s\n"
+        f"Process: {intensite} A, Volets {volets}%"
     )
 
-    # 2. Construction du Prompt
     if status_label == "ANOMALY":
-        content = f"""Tu es un expert senior en maintenance industrielle.
-Une anomalie technique a été détectée sur une machine rotative (Confiance IA : {confidence}%).
+        content = f"""Rôle: Expert Maintenance OCP.
+Alerte: {raw_label} (Confiance {confidence}%).
+Données: {formatted_data}
+Notes: {context_note}
 
-Données techniques actuelles :
-{formatted_data}
-
-Tâche :
-1. Analyse les données pour trouver la cause racine.
-2. Donne un diagnostic technique bref et une action préventive.
-
-CONTRAINTES STRICTES :
-- Réponds UNIQUEMENT en Français.
-- Respecte EXACTEMENT le format ci-dessous.
-
-Format de réponse obligatoire :
-[Composant suspect : (ex: Roulement, Axe, Bobinage)]
-[Action recommandée : (ex: Graisser, Serrer, Remplacer)]
+Analyse la cause probable (ex: désalignement, roulement, surcharge) et donne une action immédiate.
+Réponds en français, format court: "Diagnostic: ... Action: ..."
 """
     else:
-        # Mode Eco-Coach (Status NORMAL)
-        content = f"""Rôle : Expert en efficacité énergétique.
-Données machine :
-{formatted_data}
-
-Tâche :
-Vérifie si la consommation d'énergie est optimale (Corrélation Température vs Volets).
-Réponds UNIQUEMENT en Français.
-Fais une seule phrase de conseil professionnel et concis.
+        content = f"""Rôle: Coach Énergie OCP.
+Machine Ventilateur. Données: {formatted_data}.
+Le statut est NORMAL. Donne un conseil d'optimisation énergétique bref (1 phrase).
 """
 
-    # 3. Appel API
     try:
-        # On utilise le client OpenAI compatible avec Ollama
         client = OpenAI(base_url=OLLAMA_URL, api_key="ollama")
-
         response = client.chat.completions.create(
             model=MODEL_NAME,
             messages=[{"role": "user", "content": content}],
-            max_tokens=150,
-            temperature=0.2  # Température basse pour des réponses plus factuelles/stables
+            max_tokens=120,
+            temperature=0.1
         )
-        
-        # Retourne le contenu du message
         return response.choices[0].message.content
-
-    except Exception as e:
-        print(f"❌ Erreur lors de l'appel Ollama : {e}")
-        # Retourne un message par défaut pour ne pas faire planter le front-end
-        return "⚠️ Analyse IA indisponible (Vérifiez la connexion au service Ollama)."
+    except:
+        return "Analyse IA indisponible."
 
 # ==========================================
-# 3. API PREDICTION
+# 3. FONCTION DE CALCUL (FEATURE ENGINEERING)
+# ==========================================
+def prepare_features(input_data):
+    """
+    Récupère l'historique et calcule les Drifts pour correspondre au modèle.
+    """
+    base_cols = [
+        'current_intensity', 'temperature_motor', 'vibration_motor',
+        'temperature_opposite', 'vibration_opposite', 'opening_flaps'
+    ]
+    
+    # 1. On récupère les 150 dernières lignes de l'historique
+    history_qs = SensorData.objects.all().order_by('-timestamp')[:150]
+    df = pd.DataFrame(list(history_qs.values(*base_cols)))
+    
+    # Si pas assez d'historique, on crée un dataframe vide
+    if df.empty:
+        df = pd.DataFrame(columns=base_cols)
+    else:
+        # L'ORM trie par DESC, pandas a besoin de ASC pour le rolling
+        df = df.iloc[::-1].reset_index(drop=True)
+
+    # 2. On ajoute la donnée actuelle à la fin du DataFrame
+    # (On convertit l'input dict en DataFrame d'une ligne)
+    current_row = pd.DataFrame([input_data])
+    df = pd.concat([df, current_row], ignore_index=True)
+
+    # 3. Calculs mathématiques (EXACTEMENT comme dans train_model.py)
+    SHORT_WINDOW = 6
+    LONG_WINDOW = 144
+
+    # On prépare le dictionnaire de résultat
+    # On commence par copier les valeurs brutes
+    final_vector = {k: input_data[k] for k in base_cols}
+
+    for col in ['vibration_motor', 'temperature_motor', 'current_intensity']:
+        # Calcul des moyennes glissantes
+        rolling_short = df[col].rolling(window=SHORT_WINDOW).mean()
+        rolling_long = df[col].rolling(window=LONG_WINDOW).mean()
+        
+        # On prend la toute dernière valeur (celle qu'on vient d'ajouter)
+        val_short = rolling_short.iloc[-1]
+        val_long = rolling_long.iloc[-1]
+        
+        # Gestion du "Cold Start" (si pas assez d'historique, drift = 0)
+        if pd.isna(val_short): val_short = input_data[col]
+        if pd.isna(val_long): val_long = input_data[col]
+
+        drift = val_short - val_long
+        
+        final_vector[f'{col}_drift'] = drift
+        final_vector[f'{col}_short'] = val_short
+
+    # 4. On remet tout dans le bon ordre pour le modèle
+    ordered_values = []
+    for feature_name in model_features:
+        # get(feature, 0) renvoie 0 si la colonne n'existe pas (sécurité)
+        ordered_values.append(final_vector.get(feature_name, 0))
+
+    return ordered_values
+
+# ==========================================
+# 4. API PREDICTION
 # ==========================================
 @swagger_auto_schema(method='post', request_body=SensorDataInputSerializer)
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def predict_status_api(request):
-    
     if not model:
-        return Response({"error": "Modèles ML non chargés"}, status=503)
+        return Response({"error": "Modèle en cours de maintenance"}, status=503)
 
     serializer = SensorDataInputSerializer(data=request.data)
-    
     if serializer.is_valid():
         data = serializer.validated_data
-        features = [
-            data['current_intensity'], data['temperature_motor'], 
-            data['vibration_motor'], data['temperature_opposite'], 
-            data['vibration_opposite'], data['opening_flaps']
-        ]
         
         try:
-            # 1. Prédiction Mathématique (Random Forest)
-            features_scaled = scaler.transform(np.array([features]))
+            # 1. Feature Engineering (Calcul des tendances)
+            features_vector = prepare_features(data)
+            
+            # 2. Prédiction
+            features_scaled = scaler.transform(np.array([features_vector]))
             pred_idx = model.predict(features_scaled)[0]
-            raw_label = encoder.inverse_transform([pred_idx])[0]
+            raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
             
+            confidence = 100.0
             if hasattr(model, "predict_proba"):
+                # On prend la proba de la classe prédite
                 confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
-            else:
-                confidence = 100.0
 
-            final_status = "NORMAL" if str(raw_label).upper() == "NORMAL" else "ANOMALY"
+            # Logique métier : MM est une anomalie, NORMAL est normal
+            final_status = "NORMAL" if raw_label == "NORMAL" else "ANOMALY"
             
-            # 2. Diagnostic Linguistique (Ollama)
-            ai_text = get_ai_advice(data, confidence, final_status)
+            # 3. IA Générative (Conseil)
+            ai_text = get_ai_advice(data, confidence, final_status, raw_label)
 
-            # 3. Assignation et Génération du Message d'Alerte
-            assigned_tech_info = None
+            # 4. Gestion Technicien & Alerte (Seulement si Anomalie)
+            assigned_tech = None
             
             if final_status == "ANOMALY":
-                # Recherche du spécialiste disponible
+                # Recherche d'un technicien compétent (MM ou autre)
+                speciality = raw_label # Dans votre cas, c'est direct "MM"
+                
                 tech = MaintenancePersonnel.objects.filter(
-                    specialization=str(raw_label).upper(), 
+                    specialization=speciality,
                     available=True
                 ).first()
 
                 if tech:
-                    # --- CRÉATION DU MESSAGE AUTOMATIQUE ---
-                    # On nettoie un peu le texte de l'IA pour qu'il tienne dans un message court
-                    short_diagnosis = ai_text.split('\n')[0] if ai_text else "Vérification requise."
-                    
-                    sms_content = (
-                        f"🚨 AURA ALERTE : Panne {raw_label} détectée.\n"
-                        f"Bonjour {tech.first_name}, intervention requise.\n"
-                        f"Confiance IA: {confidence}%\n"
-                        f"Conseil: {short_diagnosis}"
-                    )
-
-                    assigned_tech_info = {
+                    assigned_tech = {
                         "found": True,
-                        "id": tech.id,
                         "name": f"{tech.first_name} {tech.last_name}",
                         "phone": tech.phone_number,
-                        "auto_message": sms_content  # <--- LE MESSAGE EST ICI
+                        "message": f"AURA: Panne {raw_label} détectée sur C-07. Confiance {confidence}%."
                     }
                 else:
-                    # Cas critique : Personne n'est dispo
-                    assigned_tech_info = {
+                    # Fallback si pas de spécialiste trouvé
+                    assigned_tech = {
                         "found": False,
-                        "name": "Aucun technicien disponible",
-                        "auto_message": f"URGENT : Panne {raw_label} critique. Aucun technicien dispo. Contacter le superviseur."
+                        "name": "Non assigné",
+                        "message": "Aucun technicien disponible."
                     }
-
-                # Create Alert Record
+                
+                # Création de l'alerte en base
                 try:
                     Alert.objects.create(
-                        asset_id="Moteur Principal", # Default for now, or pass from request
+                        asset_id="Ventilateur C-07",
                         temperature=data['temperature_motor'],
                         vibration=data['vibration_motor'],
                         severity='Critical' if confidence > 80 else 'Warning'
                     )
-                except Exception as e:
-                    print(f"Failed to create alert: {e}")
+                except Exception as db_err:
+                    print(f"Erreur création alerte: {db_err}")
 
-            # 4. Réponse API
             return Response({
                 "status": final_status,
                 "type_detail": raw_label,
                 "confidence": f"{confidence}%",
                 "alert": final_status != "NORMAL",
                 "ai_diagnosis": ai_text,
-                "technician_alert": assigned_tech_info # On renvoie le tout au Front
-            }, status=status.HTTP_200_OK)
+                "technician_alert": assigned_tech
+            })
 
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             return Response({"error": str(e)}, status=500)
-    
+
     return Response(serializer.errors, status=400)
 
 # ==========================================
-# 4. API FEEDBACK (POUR SWAGGER)
+# 5. AUTRES VUES (Feedback, CRUD)
 # ==========================================
 
 class FeedbackSerializer(serializers.Serializer):
@@ -218,9 +270,6 @@ class FeedbackSerializer(serializers.Serializer):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def submit_feedback_api(request):
-    """
-    Enregistre la correction humaine.
-    """
     data = request.data
     try:
         features = data.get('features', {})
@@ -241,19 +290,9 @@ def submit_feedback_api(request):
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    # Allow unauthenticated access for dev; add IsAuthenticated for production
-    permission_classes = []
+    permission_classes = [] # Ou IsAuthenticated selon vos besoins
 
-# ==========================================
-# 5. GESTION COMPLÈTE FEEDBACK (CRUD)
-# ==========================================
 class FeedbackManagementViewSet(viewsets.ModelViewSet):
-    """
-    Permet de :
-    - VOIR la liste des feedbacks (GET)
-    - MODIFIER un feedback (PUT /api/feedbacks/ID/)
-    - SUPPRIMER un feedback (DELETE /api/feedbacks/ID/)
-    """
     queryset = TrainingFeedback.objects.all().order_by('-created_at')
     serializer_class = TrainingFeedbackSerializer
     permission_classes = [IsAuthenticated]
@@ -261,4 +300,4 @@ class FeedbackManagementViewSet(viewsets.ModelViewSet):
 class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
-    permission_classes = [] # Allow open access for now, similar to PersonnelViewSet
+    permission_classes = []
