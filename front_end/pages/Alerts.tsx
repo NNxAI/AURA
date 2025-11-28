@@ -12,11 +12,12 @@ import {
   ThumbsUp,
   ThumbsDown,
   LayoutDashboard,
-  ChevronDown
+  ChevronDown,
+  Zap
 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import { ChartData, ChartOptions } from 'chart.js';
-import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician } from '../utils/api';
+import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician, predictStatus } from '../utils/api';
 
 // --- Types & Interfaces ---
 
@@ -27,9 +28,12 @@ interface AlertLog {
   assetId: string;
   timestamp: string; // Display time (e.g. "10 mins ago")
   exactTime: string; // For timeline (e.g. "10:42 AM")
+  actualTimestamp?: string; // Raw timestamp for date formatting
   temp: number;
   vibration: number;
   severity: Severity;
+  typeDetail?: string;
+  aiDiagnosis?: string;
 }
 
 // --- Logic Helpers ---
@@ -141,6 +145,7 @@ const Alerts = () => {
   const [feedbackGiven, setFeedbackGiven] = useState(false);
   const [showTechnicianList, setShowTechnicianList] = useState(false);
   const [selectedTechnicianId, setSelectedTechnicianId] = useState<number | null>(null);
+  const [simulating, setSimulating] = useState(false);
 
   // Fetch alerts and technicians from backend
   useEffect(() => {
@@ -157,9 +162,12 @@ const Alerts = () => {
           assetId: alert.asset_id,
           timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
           exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+          actualTimestamp: alert.timestamp,
           temp: alert.temperature,
           vibration: alert.vibration,
           severity: alert.severity,
+          typeDetail: alert.type_detail,
+          aiDiagnosis: alert.ai_diagnosis,
         }));
 
         setData(transformedAlerts);
@@ -172,12 +180,57 @@ const Alerts = () => {
 
       } catch (error) {
         console.error('Failed to fetch data:', error);
+        console.warn('Backend not available, using mock data');
         // Fallback to mock data if API fails
         const mockData: AlertLog[] = [
-          { id: 'LOG-001', assetId: 'Ventilator C-07', timestamp: '10m ago', exactTime: '10:42 AM', temp: 92.4, vibration: 4.5, severity: 'Critical' },
-          { id: 'LOG-002', assetId: 'Pump P-12', timestamp: '25m ago', exactTime: '10:15 AM', temp: 65.1, vibration: 9.2, severity: 'Critical' },
-          { id: 'LOG-003', assetId: 'Conveyor M-04', timestamp: '1h ago', exactTime: '09:30 AM', temp: 45.0, vibration: 2.1, severity: 'Warning' },
-          { id: 'LOG-004', assetId: 'Turbine T-99', timestamp: '2h ago', exactTime: '08:15 AM', temp: 88.0, vibration: 1.2, severity: 'Warning' },
+          {
+            id: 'LOG-001',
+            assetId: 'Ventilator C-07',
+            timestamp: '10m ago',
+            exactTime: '10:42 AM',
+            actualTimestamp: new Date(Date.now() - 10 * 60000).toISOString(),
+            temp: 92.4,
+            vibration: 4.5,
+            severity: 'Critical',
+            typeDetail: 'SURCHAUFFE_CRITIQUE',
+            aiDiagnosis: 'Observation: Critical overheating detected. Immediate inspection required.'
+          },
+          {
+            id: 'LOG-002',
+            assetId: 'Pump P-12',
+            timestamp: '25m ago',
+            exactTime: '10:15 AM',
+            actualTimestamp: new Date(Date.now() - 25 * 60000).toISOString(),
+            temp: 65.1,
+            vibration: 9.2,
+            severity: 'Critical',
+            typeDetail: 'VIBRATION_EXCESSIVE',
+            aiDiagnosis: 'Observation: Excessive vibration detected. Check alignment and bearings.'
+          },
+          {
+            id: 'LOG-003',
+            assetId: 'Conveyor M-04',
+            timestamp: '1h ago',
+            exactTime: '09:30 AM',
+            actualTimestamp: new Date(Date.now() - 60 * 60000).toISOString(),
+            temp: 45.0,
+            vibration: 2.1,
+            severity: 'Warning',
+            typeDetail: 'MM',
+            aiDiagnosis: 'Observation: Minor irregularity. Monitor for changes.'
+          },
+          {
+            id: 'LOG-004',
+            assetId: 'Turbine T-99',
+            timestamp: '2h ago',
+            exactTime: '08:15 AM',
+            actualTimestamp: new Date(Date.now() - 120 * 60000).toISOString(),
+            temp: 88.0,
+            vibration: 1.2,
+            severity: 'Warning',
+            typeDetail: 'PROGRAMME',
+            aiDiagnosis: 'Observation: Scheduled maintenance check recommended.'
+          },
         ];
         setData(mockData);
         setSelectedAlert(mockData[0]);
@@ -189,6 +242,76 @@ const Alerts = () => {
     fetchData();
   }, []);
 
+  // Simulate AI Alert - Trigger AI prediction and create alert
+  const simulateAIAlert = async () => {
+    setSimulating(true);
+    try {
+      // Simulate sensor data with anomaly conditions
+      const sensorData = {
+        current_intensity: 25.5,
+        temperature_motor: 95.0, // Critical temperature
+        vibration_motor: 8.5, // Critical vibration
+        temperature_opposite: 78.0,
+        vibration_opposite: 3.2,
+        opening_flaps: 45.0
+      };
+
+      console.log('Triggering AI prediction with sensor data:', sensorData);
+
+      // Call AI prediction API
+      const prediction = await predictStatus(sensorData);
+
+      console.log('AI Prediction result:', prediction);
+
+      // The backend already creates an alert during prediction, so we just need to refresh the list
+      if (prediction.alert && prediction.status === 'ANOMALY') {
+        console.log('Anomaly detected! Refreshing alerts list...');
+
+        // Wait a moment for the backend to finish creating the alert
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Refresh alerts list
+        const updatedAlerts = await getAlerts();
+        const transformedAlerts: AlertLog[] = updatedAlerts.map((alert) => ({
+          id: alert.id?.toString() || 'N/A',
+          assetId: alert.asset_id,
+          timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
+          exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+          actualTimestamp: alert.timestamp,
+          temp: alert.temperature,
+          vibration: alert.vibration,
+          severity: alert.severity,
+          typeDetail: alert.type_detail,
+        }));
+
+        setData(transformedAlerts);
+
+        // Select the newest alert (first in the list)
+        if (transformedAlerts.length > 0) {
+          setSelectedAlert(transformedAlerts[0]);
+        }
+
+        alert(`✅ AI Alert Generated!\n\nStatus: ${prediction.status}\nType: ${prediction.type_detail || 'Unknown'}\nConfidence: ${prediction.confidence}\n\nTechnician: ${prediction.technician_alert?.name || 'Not assigned'}\n\nAI Diagnosis:\n${prediction.ai_diagnosis.substring(0, 200)}...`);
+      } else {
+        alert(`ℹ️ AI Analysis Complete\n\nStatus: ${prediction.status}\nNo anomaly detected.`);
+      }
+
+    } catch (error) {
+      console.error('Failed to simulate AI alert:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+
+      if (errorMessage.includes('Authentication') || errorMessage.includes('credentials')) {
+        alert('❌ Authentication Error\n\nThe backend requires authentication. Please ensure the backend is configured to allow anonymous access to the prediction endpoint.');
+      } else if (errorMessage.includes('Network')) {
+        alert('❌ Network Error\n\nCannot connect to the backend. Please ensure:\n1. Backend services are running\n2. Backend is accessible at ' + (import.meta.env.VITE_API_URL || 'http://localhost:8000'));
+      } else {
+        alert(`❌ Failed to simulate AI alert\n\nError: ${errorMessage}\n\nCheck the console for more details.`);
+      }
+    } finally {
+      setSimulating(false);
+    }
+  };
+
   // Reset feedback state when a new alert is opened
   useEffect(() => {
     if (selectedAlert) {
@@ -198,7 +321,7 @@ const Alerts = () => {
 
   // Chart Config (Sparkline)
   const sparklineData: ChartData<'line'> = {
-    labels: Array.from({ length: 10 }, (_, i) => i),
+    labels: Array.from({ length: 10 }, (_, i) => `${i * 6}m`),
     datasets: [{
       data: selectedAlert ? [
         selectedAlert.temp - 5, selectedAlert.temp - 2, selectedAlert.temp,
@@ -219,8 +342,30 @@ const Alerts = () => {
   const sparklineOptions: ChartOptions<'line'> = {
     responsive: true,
     maintainAspectRatio: false,
-    plugins: { legend: { display: false }, tooltip: { enabled: false } },
-    scales: { x: { display: false }, y: { display: false } },
+    plugins: {
+      legend: { display: false },
+      tooltip: { enabled: true }
+    },
+    scales: {
+      x: {
+        display: true,
+        grid: { display: false },
+        ticks: {
+          color: '#94a3b8',
+          font: { size: 10 }
+        }
+      },
+      y: {
+        display: true,
+        grid: {
+          color: 'rgba(148, 163, 184, 0.1)'
+        },
+        ticks: {
+          color: '#94a3b8',
+          font: { size: 10 }
+        }
+      }
+    },
   };
 
   // Get AI recommendation
@@ -255,8 +400,16 @@ const Alerts = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alerts and intelligent dispatch system.</p>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
         </div>
+        <button
+          onClick={simulateAIAlert}
+          disabled={simulating}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-bold rounded-lg shadow-lg shadow-blue-500/30 transition-all active:scale-95 flex items-center gap-2"
+        >
+          <Zap size={18} className={simulating ? 'animate-pulse' : ''} />
+          {simulating ? 'Analyzing...' : 'Simulate AI Alert'}
+        </button>
       </div>
 
       {/* --- Alert Details Card (Centered) --- */}
@@ -267,11 +420,8 @@ const Alerts = () => {
             {/* Card Header */}
             <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5">
               <div>
-                <div className="flex items-center gap-3 mb-2">
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">Dispatch Command Center</h2>
-                </div>
                 <p className="text-sm text-slate-500">
-                  Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span> • ID: {selectedAlert.id}
+                  Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span>
                 </p>
               </div>
             </div>
@@ -283,22 +433,21 @@ const Alerts = () => {
                 {/* Metrics Section */}
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Live Telemetry</h3>
-                    <div className="flex items-center gap-4">
-                      <div className={`flex-1 p-4 rounded-xl border ${selectedAlert.temp > 90 ? 'bg-red-50 border-red-100 dark:bg-red-900/20' : 'bg-slate-50 border-slate-100 dark:bg-slate-800'}`}>
-                        <div className="flex items-center gap-2 text-slate-500 mb-1"><Thermometer size={14} /><span className="text-xs font-bold">TEMP</span></div>
-                        <span className="text-2xl font-black text-slate-800 dark:text-white">{selectedAlert.temp}°C</span>
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Anomaly</h3>
+                    <div className={`p-4 rounded-xl border ${selectedAlert.severity === 'Critical' ? 'bg-red-50 border-red-100 dark:bg-red-900/20' : 'bg-amber-50 border-amber-100 dark:bg-amber-900/20'}`}>
+                      <div className="flex items-center gap-2 text-slate-500 mb-1">
+                        <AlertTriangle size={14} />
+                        <span className="text-xs font-bold">TYPE</span>
                       </div>
-                      <div className={`flex-1 p-4 rounded-xl border ${selectedAlert.vibration > 8 ? 'bg-amber-50 border-amber-100 dark:bg-amber-900/20' : 'bg-slate-50 border-slate-100 dark:bg-slate-800'}`}>
-                        <div className="flex items-center gap-2 text-slate-500 mb-1"><Activity size={14} /><span className="text-xs font-bold">VIB</span></div>
-                        <span className="text-2xl font-black text-slate-800 dark:text-white">{selectedAlert.vibration}</span>
-                      </div>
+                      <span className="text-2xl font-black text-slate-800 dark:text-white">
+                        {selectedAlert.typeDetail || getIssueLabel(selectedAlert.severity, selectedAlert.temp, selectedAlert.vibration)}
+                      </span>
                     </div>
                   </div>
 
                   <div>
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sensor Trend (30m)</h3>
-                    <div className="h-32 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sensor Trend (1h)</h3>
+                    <div className="h-40 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
                       <Line data={sparklineData} options={sparklineOptions} />
                     </div>
                   </div>
@@ -307,17 +456,27 @@ const Alerts = () => {
                 {/* Diagnosis Section */}
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Detection Timeline</h3>
-                    <div className="relative pl-4 border-l-2 border-slate-100 dark:border-slate-700 space-y-6">
-                      <div className="relative">
-                        <div className="absolute -left-[21px] top-1 w-3 h-3 rounded-full bg-red-500 border-2 border-white dark:border-slate-800 shadow-sm"></div>
-                        <p className="text-xs font-bold text-slate-400 mb-0.5">{selectedAlert.exactTime}</p>
-                        <p className="text-sm font-bold text-slate-800 dark:text-white">Threshold Breached</p>
-                      </div>
-                      <div className="relative">
-                        <div className="absolute -left-[21px] top-1 w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-600 border-2 border-white dark:border-slate-800"></div>
-                        <p className="text-xs font-bold text-slate-400 mb-0.5">Start of Shift</p>
-                        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">System Nominal</p>
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Detection Time</h3>
+                    <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
+                      <div className="flex items-center gap-3">
+                        <div className="w-3 h-3 rounded-full bg-red-500 border-2 border-white dark:border-slate-800 shadow-sm"></div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-400 mb-0.5">Date</p>
+                          <p className="text-sm font-bold text-slate-800 dark:text-white">
+                            {selectedAlert.actualTimestamp
+                              ? new Date(selectedAlert.actualTimestamp).toLocaleDateString('en-US', {
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric'
+                              })
+                              : 'Today'
+                            }
+                          </p>
+                        </div>
+                        <div className="ml-auto">
+                          <p className="text-xs font-bold text-slate-400 mb-0.5">Time</p>
+                          <p className="text-sm font-bold text-slate-800 dark:text-white">{selectedAlert.exactTime}</p>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -326,10 +485,29 @@ const Alerts = () => {
                     <div className="flex gap-3">
                       <div className="mt-0.5"><History className="text-blue-500" size={16} /></div>
                       <div>
-                        <h4 className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase mb-1">AI Context</h4>
-                        <p className="text-xs text-blue-600 dark:text-blue-200 leading-relaxed">
-                          Pattern matches "Bearing Failure" signature. Immediate mechanical inspection recommended.
-                        </p>
+                        <h4 className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase mb-2">AI Context</h4>
+
+                        {selectedAlert.aiDiagnosis ? (
+                          <div className="space-y-3">
+                            {selectedAlert.aiDiagnosis.split('\n\n').map((section, index) => {
+                              const [title, ...content] = section.split(': ');
+                              if (content.length === 0) return <p key={index} className="text-xs text-blue-600 dark:text-blue-200">{section}</p>;
+
+                              return (
+                                <div key={index}>
+                                  <span className="font-semibold text-blue-800 dark:text-blue-100 text-xs block mb-0.5">{title}:</span>
+                                  <p className="text-xs text-blue-600 dark:text-blue-200 leading-relaxed">
+                                    {content.join(': ')}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-blue-600 dark:text-blue-200 leading-relaxed">
+                            Pattern matches "Bearing Failure" signature. Immediate mechanical inspection recommended.
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -480,7 +658,6 @@ const Alerts = () => {
 
 *Asset:* ${selectedAlert.assetId}
 *Severity:* ${selectedAlert.severity}
-*Alert ID:* ${selectedAlert.id}
 
 📊 *Current Readings:*
 • Temperature: ${selectedAlert.temp}°C ${selectedAlert.temp > 90 ? '⚠️ CRITICAL' : ''}
@@ -551,7 +728,7 @@ Thank you!`;
               <LayoutDashboard size={32} />
             </div>
             <h3 className="text-lg font-bold text-slate-700 dark:text-slate-300">No Alert Available</h3>
-            <p className="text-slate-400 max-w-xs mt-2">There are currently no alerts from the ventilator.</p>
+            <p className="text-slate-400 max-w-xs mt-2">There is currently no alert from the ventilator.</p>
           </div>
         )}
       </div>

@@ -46,10 +46,17 @@ export interface PredictionRequest {
 }
 
 export interface PredictionResponse {
-  status: 'NORMAL' | 'ANOMALY';
+  status: 'NORMAL' | 'ANOMALY' | 'OFFLINE';
   confidence: string;
   alert: boolean;
   ai_diagnosis: string;
+  type_detail?: string;
+  technician_alert?: {
+    found: boolean;
+    name: string;
+    phone?: string;
+    message: string;
+  };
 }
 
 export async function predictStatus(data: PredictionRequest): Promise<PredictionResponse> {
@@ -111,6 +118,8 @@ export interface AlertLog {
   temperature: number;
   vibration: number;
   severity: 'Critical' | 'Warning' | 'Optimal';
+  type_detail?: string;
+  ai_diagnosis?: string;
 }
 
 export async function getAlerts(): Promise<AlertLog[]> {

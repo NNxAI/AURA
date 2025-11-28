@@ -221,7 +221,7 @@ def prepare_features(input_data):
 # ==========================================
 @swagger_auto_schema(method='post', request_body=SensorDataInputSerializer)
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def predict_status_api(request):
     if not model:
         return Response({"error": "Modèle non chargé"}, status=503)
@@ -323,7 +323,9 @@ def predict_status_api(request):
                         asset_id="Ventilateur C-07",
                         temperature=data['temperature_motor'],
                         vibration=data['vibration_motor'],
-                        severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning'
+                        severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning',
+                        type_detail=raw_label,
+                        ai_diagnosis=ai_text
                     )
                 except:
                     pass

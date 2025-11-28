@@ -82,6 +82,8 @@ class Alert(models.Model):
     temperature = models.FloatField()
     vibration = models.FloatField()
     severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES)
+    type_detail = models.CharField(max_length=100, blank=True, null=True)
+    ai_diagnosis = models.TextField(blank=True, null=True)
 
     class Meta:
         ordering = ['-timestamp']
