@@ -1,12 +1,7 @@
-
 import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   AlertCircle,
-  X,
-  Search,
-  Filter,
-  ArrowRight,
   Thermometer,
   Activity,
   UserCheck,
@@ -15,7 +10,9 @@ import {
   History,
   CheckCircle2,
   ThumbsUp,
-  ThumbsDown
+  ThumbsDown,
+  LayoutDashboard,
+  ChevronDown
 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import { ChartData, ChartOptions } from 'chart.js';
@@ -46,9 +43,9 @@ const getBadgeStyle = (severity: Severity) => {
 };
 
 const getIssueLabel = (severity: Severity, temp: number, vib: number) => {
-  if (severity === 'Critical') return temp > 90 ? 'Critical Overheating' : 'Severe Vibration';
-  if (severity === 'Warning') return 'Elevated Thermal Load';
-  return 'System Nominal';
+  if (severity === 'Critical') return temp > 90 ? 'Overheating' : 'Vibration';
+  if (severity === 'Warning') return 'Thermal Load';
+  return 'Nominal';
 };
 
 // --- SMART DISPATCH LOGIC ---
@@ -58,24 +55,28 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
   let match: Technician | undefined;
   let reason = '';
   let color = 'bg-slate-100 text-slate-700';
+  let targetSpecialization: string | null = null;
 
   // Logic: Overheating -> Electrical / Automation
   if (alert.temp > 90) {
     match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
-    reason = 'Specialist in thermal regulation and high-voltage cutoffs.';
+    targetSpecialization = match?.specialization || 'ELECTRIQUE';
+    reason = 'Specialist in thermal regulation.';
     color = 'bg-blue-100 text-blue-700';
   }
   // Logic: Vibration -> Mechanical
   else if (alert.vibration > 8) {
     match = availableTechs.find(t => t.specialization === 'MECANIQUE');
-    reason = 'Expert in rotary equipment and bearing diagnostics.';
+    targetSpecialization = 'MECANIQUE';
+    reason = 'Expert in rotary equipment.';
     color = 'bg-purple-100 text-purple-700';
   }
 
   // Default fallback if specific specialist not found
   if (!match) {
     match = availableTechs.find(t => t.specialization === 'SUPERVISEUR') || availableTechs[0];
-    reason = 'Available for general maintenance and inspection.';
+    targetSpecialization = match?.specialization || 'SUPERVISEUR';
+    reason = 'General maintenance.';
   }
 
   if (!match) {
@@ -84,16 +85,34 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
       role: 'N/A',
       initials: 'NA',
       color: 'bg-gray-100 text-gray-500',
-      reason: 'No available technicians found in roster.'
+      reason: 'No available technicians.',
+      allTechnicians: []
     };
   }
+
+  // Get all technicians with the same specialization
+  const sameSpezialization = technicians.filter(t => t.specialization === targetSpecialization);
+
+  // Sort: recommended first, then available, then unavailable
+  const sortedTechnicians = sameSpezialization.sort((a, b) => {
+    // Recommended technician always first
+    if (a.id === match!.id) return -1;
+    if (b.id === match!.id) return 1;
+
+    // Then sort by availability
+    if (a.available && !b.available) return -1;
+    if (!a.available && b.available) return 1;
+
+    return 0;
+  });
 
   return {
     name: `${match.first_name} ${match.last_name}`,
     role: match.specialization,
     initials: `${match.first_name[0]}${match.last_name[0]}`,
     color: color,
-    reason: reason
+    reason: reason,
+    allTechnicians: sortedTechnicians
   };
 };
 
@@ -104,9 +123,9 @@ const formatTimestamp = (timestamp: string) => {
   const diffMs = now.getTime() - date.getTime();
   const diffMins = Math.floor(diffMs / 60000);
 
-  if (diffMins < 60) return `${diffMins} mins ago`;
-  if (diffMins < 1440) return `${Math.floor(diffMins / 60)} hours ago`;
-  return `${Math.floor(diffMins / 1440)} days ago`;
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffMins < 1440) return `${Math.floor(diffMins / 60)}h ago`;
+  return `${Math.floor(diffMins / 1440)}d ago`;
 };
 
 const formatExactTime = (timestamp: string) => {
@@ -120,6 +139,8 @@ const Alerts = () => {
   const [loading, setLoading] = useState(true);
   const [selectedAlert, setSelectedAlert] = useState<AlertLog | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState(false);
+  const [showTechnicianList, setShowTechnicianList] = useState(false);
+  const [selectedTechnicianId, setSelectedTechnicianId] = useState<number | null>(null);
 
   // Fetch alerts and technicians from backend
   useEffect(() => {
@@ -134,7 +155,7 @@ const Alerts = () => {
         const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
           id: alert.id?.toString() || 'N/A',
           assetId: alert.asset_id,
-          timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Just now',
+          timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
           exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
           temp: alert.temperature,
           vibration: alert.vibration,
@@ -143,13 +164,23 @@ const Alerts = () => {
 
         setData(transformedAlerts);
         setTechnicians(techniciansData);
+
+        // Optional: Select the first alert by default if available
+        if (transformedAlerts.length > 0) {
+          setSelectedAlert(transformedAlerts[0]);
+        }
+
       } catch (error) {
         console.error('Failed to fetch data:', error);
         // Fallback to mock data if API fails
-        setData([
-          { id: 'LOG-001', assetId: 'Ventilator C-07', timestamp: '10 mins ago', exactTime: '10:42 AM', temp: 92.4, vibration: 4.5, severity: 'Critical' },
-          { id: 'LOG-002', assetId: 'Pump P-12', timestamp: '25 mins ago', exactTime: '10:15 AM', temp: 65.1, vibration: 9.2, severity: 'Critical' },
-        ]);
+        const mockData: AlertLog[] = [
+          { id: 'LOG-001', assetId: 'Ventilator C-07', timestamp: '10m ago', exactTime: '10:42 AM', temp: 92.4, vibration: 4.5, severity: 'Critical' },
+          { id: 'LOG-002', assetId: 'Pump P-12', timestamp: '25m ago', exactTime: '10:15 AM', temp: 65.1, vibration: 9.2, severity: 'Critical' },
+          { id: 'LOG-003', assetId: 'Conveyor M-04', timestamp: '1h ago', exactTime: '09:30 AM', temp: 45.0, vibration: 2.1, severity: 'Warning' },
+          { id: 'LOG-004', assetId: 'Turbine T-99', timestamp: '2h ago', exactTime: '08:15 AM', temp: 88.0, vibration: 1.2, severity: 'Warning' },
+        ];
+        setData(mockData);
+        setSelectedAlert(mockData[0]);
       } finally {
         setLoading(false);
       }
@@ -192,101 +223,64 @@ const Alerts = () => {
     scales: { x: { display: false }, y: { display: false } },
   };
 
-  const technician = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
+  // Get AI recommendation
+  const aiRecommendation = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
+
+  // If user manually selected a technician, use that one; otherwise use AI recommendation
+  let technician = aiRecommendation;
+  if (selectedTechnicianId && aiRecommendation) {
+    const manuallySelected = aiRecommendation.allTechnicians.find(t => t.id === selectedTechnicianId);
+    if (manuallySelected) {
+      // Reorder the list: selected technician first, then all others
+      const reorderedTechnicians = [
+        manuallySelected,
+        ...aiRecommendation.allTechnicians.filter(t => t.id !== selectedTechnicianId)
+      ];
+
+      technician = {
+        name: `${manuallySelected.first_name} ${manuallySelected.last_name}`,
+        role: manuallySelected.specialization,
+        initials: `${manuallySelected.first_name[0]}${manuallySelected.last_name[0]}`,
+        color: aiRecommendation.color,
+        reason: 'Manually selected',
+        allTechnicians: reorderedTechnicians
+      };
+    }
+  }
 
   return (
     <div className="relative min-h-full pb-10 animate-fade-in font-sans">
 
       {/* --- Header --- */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
           <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alerts and intelligent dispatch system.</p>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-            <input
-              type="text"
-              placeholder="Search assets..."
-              className="pl-9 pr-4 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 w-64 transition-all"
-            />
-          </div>
-          <button className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition-colors">
-            <Filter size={16} /> Filter
-          </button>
-        </div>
       </div>
 
-      {/* --- Alert Table --- */}
-      <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 font-semibold uppercase text-xs border-b border-slate-100 dark:border-slate-700">
-            <tr>
-              <th className="px-6 py-4">Status</th>
-              <th className="px-6 py-4">Asset ID</th>
-              <th className="px-6 py-4">Issue Type</th>
-              <th className="px-6 py-4">Timestamp</th>
-              <th className="px-6 py-4 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
-            {data.map((log) => (
-              <tr
-                key={log.id}
-                onClick={() => setSelectedAlert(log)}
-                className="group cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-              >
-                <td className="px-6 py-4">
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${getBadgeStyle(log.severity)}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${log.severity === 'Critical' ? 'bg-red-600' : log.severity === 'Warning' ? 'bg-amber-600' : 'bg-emerald-600'}`}></span>
-                    {log.severity.toUpperCase()}
-                  </span>
-                </td>
-                <td className="px-6 py-4 font-bold text-slate-700 dark:text-slate-200">{log.assetId}</td>
-                <td className="px-6 py-4 text-slate-600 dark:text-slate-300">{getIssueLabel(log.severity, log.temp, log.vibration)}</td>
-                <td className="px-6 py-4 text-slate-400 font-mono">{log.timestamp}</td>
-                <td className="px-6 py-4 text-right">
-                  <span className="text-blue-600 font-bold text-xs flex items-center justify-end gap-1 group-hover:underline">
-                    Dispatch <ArrowRight size={14} />
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* --- Alert Details Card (Centered) --- */}
+      <div className="max-w-5xl mx-auto">
+        {selectedAlert && technician ? (
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 overflow-hidden animate-fade-in">
 
-      {/* --- SMART DISPATCH MODAL --- */}
-      {selectedAlert && technician && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" onClick={() => setSelectedAlert(null)}></div>
-
-          <div className="relative w-full max-w-2xl bg-white dark:bg-ocp-cardDark rounded-2xl shadow-2xl overflow-hidden animate-scale-in flex flex-col max-h-[90vh]">
-
-            {/* Modal Header */}
-            <div className="p-6 border-b border-slate-100 dark:border-slate-700 flex justify-between items-start bg-slate-50 dark:bg-white/5">
+            {/* Card Header */}
+            <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5">
               <div>
                 <div className="flex items-center gap-3 mb-2">
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white">Dispatch Command Center</h2>
-                  <span className={`px-2 py-0.5 text-xs font-bold uppercase rounded border ${getBadgeStyle(selectedAlert.severity)}`}>
-                    {selectedAlert.severity}
-                  </span>
                 </div>
-                <p className="text-sm text-slate-500">Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span> • ID: {selectedAlert.id}</p>
+                <p className="text-sm text-slate-500">
+                  Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span> • ID: {selectedAlert.id}
+                </p>
               </div>
-              <button onClick={() => setSelectedAlert(null)} className="p-2 bg-white dark:bg-slate-800 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 transition-colors">
-                <X size={20} />
-              </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto">
-
+            {/* Card Body */}
+            <div className="p-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
-                {/* Left Column: Context & Metrics */}
+                {/* Metrics Section */}
                 <div className="space-y-6">
                   <div>
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Live Telemetry</h3>
@@ -304,33 +298,27 @@ const Alerts = () => {
 
                   <div>
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sensor Trend (30m)</h3>
-                    <div className="h-24 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
+                    <div className="h-32 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-2 border border-slate-100 dark:border-slate-700">
                       <Line data={sparklineData} options={sparklineOptions} />
                     </div>
                   </div>
                 </div>
 
-                {/* Right Column: Timeline & Diagnosis */}
+                {/* Diagnosis Section */}
                 <div className="space-y-6">
                   <div>
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Detection Timeline</h3>
                     <div className="relative pl-4 border-l-2 border-slate-100 dark:border-slate-700 space-y-6">
-
-                      {/* Event 1 */}
                       <div className="relative">
                         <div className="absolute -left-[21px] top-1 w-3 h-3 rounded-full bg-red-500 border-2 border-white dark:border-slate-800 shadow-sm"></div>
                         <p className="text-xs font-bold text-slate-400 mb-0.5">{selectedAlert.exactTime}</p>
                         <p className="text-sm font-bold text-slate-800 dark:text-white">Threshold Breached</p>
-                        <p className="text-xs text-slate-500">Sensor value exceeded safety limit.</p>
                       </div>
-
-                      {/* Event 2 */}
                       <div className="relative">
                         <div className="absolute -left-[21px] top-1 w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-600 border-2 border-white dark:border-slate-800"></div>
                         <p className="text-xs font-bold text-slate-400 mb-0.5">Start of Shift</p>
                         <p className="text-sm font-medium text-slate-600 dark:text-slate-300">System Nominal</p>
                       </div>
-
                     </div>
                   </div>
 
@@ -340,90 +328,233 @@ const Alerts = () => {
                       <div>
                         <h4 className="text-xs font-bold text-blue-700 dark:text-blue-300 uppercase mb-1">AI Context</h4>
                         <p className="text-xs text-blue-600 dark:text-blue-200 leading-relaxed">
-                          Pattern matches "Bearing Failure #44" from Q3 2023. Immediate mechanical inspection recommended to prevent seizure.
+                          Pattern matches "Bearing Failure" signature. Immediate mechanical inspection recommended.
                         </p>
                       </div>
                     </div>
                   </div>
                 </div>
-
               </div>
             </div>
 
-            {/* Modal Footer (Action Area) */}
+            {/* Card Footer */}
             <div className="p-6 bg-slate-50 dark:bg-[#151a2b] border-t border-slate-100 dark:border-slate-700">
-
-              {/* Actions */}
-              <div className="flex items-center justify-between mb-6">
+              {/* Recommended Technician - Clickable */}
+              <div
+                onClick={() => setShowTechnicianList(!showTechnicianList)}
+                className="flex items-center justify-between mb-6 cursor-pointer group hover:bg-white/50 dark:hover:bg-slate-800/50 p-3 -m-3 rounded-lg transition-colors"
+              >
                 <div className="flex items-center gap-3">
                   <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg shadow-sm border-2 border-white dark:border-slate-700 ${technician.color}`}>
                     {technician.initials}
                   </div>
                   <div>
-                    <p className="text-xs text-slate-400 uppercase font-bold mb-0.5">Recommended Technician</p>
+                    <p className="text-xs text-slate-400 uppercase font-bold mb-0.5">
+                      {selectedTechnicianId ? 'Selected Technician' : 'Recommended Technician'}
+                    </p>
                     <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      {technician.name} <CheckCircle2 size={14} className="text-blue-500" />
+                      {technician.name}
+                      {!selectedTechnicianId && <CheckCircle2 size={14} className="text-blue-500" />}
+                      {selectedTechnicianId && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-500 text-white rounded uppercase">
+                          Manual
+                        </span>
+                      )}
                     </h3>
                   </div>
                 </div>
-                <div className="text-right hidden sm:block">
-                  <p className="text-xs text-slate-500 max-w-[200px]">{technician.reason}</p>
+                <div className="flex items-center gap-3">
+                  <div className="text-right hidden sm:block">
+                    <p className="text-xs text-slate-500 max-w-[200px]">{technician.reason}</p>
+                  </div>
+                  <ChevronDown
+                    size={20}
+                    className={`text-slate-400 transition-transform ${showTechnicianList ? 'rotate-180' : ''}`}
+                  />
                 </div>
               </div>
 
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setSelectedAlert(null)}
-                  className="flex-1 py-3.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-white font-bold rounded-xl hover:bg-slate-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => {
-                    alert(`Technician ${technician.name} has been dispatched!`);
-                    setSelectedAlert(null);
-                  }}
-                  className="flex-[2] py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-lg shadow-blue-500/30 transition-all active:scale-95 flex items-center justify-center gap-2"
-                >
-                  <Send size={18} /> Dispatch {technician.name}
-                </button>
-              </div>
+              {/* All Technicians with Same Role - Collapsible */}
+              {showTechnicianList && technician.allTechnicians && technician.allTechnicians.length > 1 && (
+                <div className="mb-6 animate-fade-in">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                      Other {technician.role} Technicians ({technician.allTechnicians.length - 1})
+                    </h4>
+                    {selectedTechnicianId && (
+                      <button
+                        onClick={() => setSelectedTechnicianId(null)}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                      >
+                        Reset to AI Pick
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2 max-h-48 overflow-y-auto">
+                    {technician.allTechnicians.slice(1).map((tech) => {
+                      const initials = `${tech.first_name[0]}${tech.last_name[0]}`;
+                      const isSelected = selectedTechnicianId === tech.id;
+                      // Check if this is the original AI recommendation (first in the original list)
+                      const isAiRecommendation = aiRecommendation &&
+                        aiRecommendation.allTechnicians[0]?.id === tech.id;
+
+                      return (
+                        <div
+                          key={tech.id}
+                          onClick={() => {
+                            setSelectedTechnicianId(tech.id);
+                            setShowTechnicianList(false);
+                          }}
+                          className={`flex items-center justify-between p-3 rounded-lg border transition-all cursor-pointer ${isSelected
+                            ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 ring-2 ring-amber-400/50'
+                            : tech.available
+                              ? 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-600 hover:shadow-sm'
+                              : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 opacity-60 cursor-not-allowed'
+                            }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                              {initials}
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="font-bold text-sm text-slate-900 dark:text-white">
+                                  {tech.first_name} {tech.last_name}
+                                </p>
+                                {isSelected && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-500 text-white rounded uppercase">
+                                    Selected
+                                  </span>
+                                )}
+                                {!isSelected && isAiRecommendation && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-500 text-white rounded uppercase">
+                                    AI Pick
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">{tech.phone_number}</p>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            {tech.available ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
+                                Available
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-400">
+                                <div className="w-2 h-2 rounded-full bg-slate-400"></div>
+                                Busy
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                onClick={() => {
+                  // Get the selected technician's phone number
+                  const selectedTech = selectedTechnicianId
+                    ? technician.allTechnicians.find(t => t.id === selectedTechnicianId)
+                    : aiRecommendation?.allTechnicians[0];
+
+                  console.log('Selected technician:', selectedTech);
+
+                  if (selectedTech && selectedAlert) {
+                    // Format phone number for WhatsApp (remove spaces, dashes, etc.)
+                    let phoneNumber = selectedTech.phone_number.replace(/\D/g, '');
+
+                    // Add Morocco country code if not present
+                    if (!phoneNumber.startsWith('212') && phoneNumber.length === 10) {
+                      phoneNumber = '212' + phoneNumber;
+                    }
+
+                    console.log('Formatted phone number:', phoneNumber);
+
+                    // Create detailed message with alert information
+                    const message = `🚨 *URGENT ALERT - Immediate Attention Required*
+
+*Asset:* ${selectedAlert.assetId}
+*Severity:* ${selectedAlert.severity}
+*Alert ID:* ${selectedAlert.id}
+
+📊 *Current Readings:*
+• Temperature: ${selectedAlert.temp}°C ${selectedAlert.temp > 90 ? '⚠️ CRITICAL' : ''}
+• Vibration: ${selectedAlert.vibration} ${selectedAlert.vibration > 8 ? '⚠️ CRITICAL' : ''}
+
+⏰ *Detected:* ${selectedAlert.timestamp}
+
+*Issue:* ${getIssueLabel(selectedAlert.severity, selectedAlert.temp, selectedAlert.vibration)}
+
+We need your expertise to resolve this issue as soon as possible. Please confirm your availability and estimated arrival time.
+
+Thank you!`;
+
+                    // Create WhatsApp link
+                    const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
+
+                    console.log('WhatsApp URL:', whatsappUrl);
+
+                    // Open WhatsApp in a new tab
+                    const newWindow = window.open(whatsappUrl, '_blank');
+
+                    if (!newWindow) {
+                      alert('Please allow popups for this site to open WhatsApp. Or copy this link: ' + whatsappUrl);
+                    }
+                  } else {
+                    console.error('Missing technician or alert data');
+                    alert('Unable to contact technician. Please try again.');
+                  }
+                }}
+                className="w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl shadow-lg shadow-green-500/30 transition-all active:scale-95 flex items-center justify-center gap-2"
+              >
+                <Send size={18} /> Contact Technician via WhatsApp
+              </button>
 
               {/* Feedback Loop */}
               <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700 flex flex-col items-center justify-center">
                 {!feedbackGiven ? (
-                  <>
-                    <p className="text-xs text-slate-400 mb-3">Was this AI diagnosis accurate?</p>
-                    <div className="flex gap-4">
+                  <div className="flex items-center gap-4">
+                    <span className="text-xs text-slate-400">Rate this diagnosis:</span>
+                    <div className="flex gap-2">
                       <button
                         onClick={() => setFeedbackGiven(true)}
-                        className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-full transition-colors"
-                        title="Yes, accurate"
+                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded transition-colors"
                       >
-                        <ThumbsUp size={18} />
+                        <ThumbsUp size={16} />
                       </button>
                       <button
                         onClick={() => setFeedbackGiven(true)}
-                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full transition-colors"
-                        title="No, inaccurate"
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
                       >
-                        <ThumbsDown size={18} />
+                        <ThumbsDown size={16} />
                       </button>
                     </div>
-                  </>
+                  </div>
                 ) : (
                   <p className="text-xs font-bold text-slate-500 animate-fade-in flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-500" /> Thank you for your feedback. Model updated.
+                    <CheckCircle2 size={14} className="text-emerald-500" /> Feedback recorded.
                   </p>
                 )}
               </div>
-
             </div>
 
           </div>
-        </div>
-      )}
-
+        ) : (
+          // Placeholder when no alert is available
+          <div className="h-full min-h-[400px] bg-slate-50 dark:bg-white/5 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex flex-col items-center justify-center text-center p-8">
+            <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4 text-slate-400">
+              <LayoutDashboard size={32} />
+            </div>
+            <h3 className="text-lg font-bold text-slate-700 dark:text-slate-300">No Alert Available</h3>
+            <p className="text-slate-400 max-w-xs mt-2">There are currently no alerts from the ventilator.</p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
