@@ -41,6 +41,10 @@ class Command(BaseCommand):
         self.stdout.write(f"--- Lecture Pannes: {path}")
         try:
             df = pd.read_excel(path)
+            
+            # Print column names to help debug if it fails
+            # print(f"Colonnes trouvées dans Excel : {df.columns.tolist()}")
+
             col_map = {
                 'Date de debut': 'start_time',
                 'Date de fin': 'end_time', 
@@ -60,18 +64,29 @@ class Command(BaseCommand):
                 if pd.notnull(end) and timezone.is_naive(end): end = timezone.make_aware(end)
                 if pd.isna(end): end = None
 
+                # RAW PARSING: We take exactly what is in the Excel
+                raw_type = str(row.get('failure_type', 'AUTRE')).strip().upper()
+                
+                # Handling 'nan' string if pandas read an empty cell as string
+                if raw_type == 'NAN' or raw_type == 'NAT':
+                    raw_type = 'AUTRE'
+
                 events.append(FailureEvent(
                     start_time=start,
                     end_time=end,
-                    failure_type=str(row.get('failure_type', 'AUTRE')).upper(),
+                    failure_type=raw_type, # MM, PROGRAMME, EXTERNE...
                     description=row.get('description', '')
                 ))
             
+            # Clear old events to avoid duplicates during re-ingestion
+            FailureEvent.objects.all().delete()
             FailureEvent.objects.bulk_create(events)
-            self.stdout.write(self.style.SUCCESS(f"--- {len(events)} pannes importées."))
+            self.stdout.write(self.style.SUCCESS(f"--- {len(events)} pannes importées (Raw types)."))
 
         except Exception as e:
             self.stdout.write(self.style.ERROR(f"Erreur Pannes: {e}"))
+            import traceback
+            traceback.print_exc()
 
     def ingest_sensors(self, path, mapping):
         if not os.path.exists(path):
