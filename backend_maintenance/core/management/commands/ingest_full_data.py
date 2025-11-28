@@ -3,13 +3,14 @@ import json
 import csv
 import pandas as pd
 import traceback
+import datetime
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from tqdm import tqdm
 from core.models import SensorData, FailureEvent
 
 class Command(BaseCommand):
-    help = 'Ingestion des données de maintenance (Modèle Complet avec 6 champs)'
+    help = 'Ingestion des données de maintenance (Modèle Complet)'
 
     def add_arguments(self, parser):
         parser.add_argument('--mapping', type=str, default='tags_mapping.json')
@@ -24,14 +25,45 @@ class Command(BaseCommand):
 
     def load_mapping(self, path):
         if not os.path.exists(path):
-            self.stdout.write(self.style.WARNING(f"Mapping introuvable: {path}"))
             return {}
         try:
             with open(path, 'r') as f:
                 return json.load(f)
-        except Exception as e:
-            self.stdout.write(self.style.ERROR(f"Erreur lecture mapping: {e}"))
+        except:
             return {}
+
+    def merge_date_time(self, date_val, time_val):
+        """
+        Fusionne une colonne Date et une colonne Heure (Excel).
+        Gère les formats datetime.time, string, ou NaN.
+        """
+        if pd.isna(date_val):
+            return None
+        
+        # 1. Convertir la partie Date
+        d = pd.to_datetime(date_val).date()
+        
+        # 2. Convertir la partie Heure
+        t = datetime.time(0, 0, 0) # Par défaut minuit
+        
+        if pd.notnull(time_val):
+            if isinstance(time_val, datetime.time):
+                t = time_val
+            elif isinstance(time_val, str):
+                try:
+                    # Essayer de parser "21:00" ou "21:00:00"
+                    t = pd.to_datetime(time_val, format='%H:%M:%S').time()
+                except:
+                    try:
+                        t = pd.to_datetime(time_val, format='%H:%M').time()
+                    except:
+                        pass # On garde minuit si format inconnu
+        
+        # 3. Combiner
+        dt = datetime.datetime.combine(d, t)
+        
+        # 4. Ajouter la Timezone Django
+        return timezone.make_aware(dt)
 
     def ingest_failures(self, path):
         if not os.path.exists(path):
@@ -40,52 +72,51 @@ class Command(BaseCommand):
         
         self.stdout.write(f"--- Lecture Pannes: {path}")
         try:
+            # On lit le fichier Excel
             df = pd.read_excel(path)
             
-            # Print column names to help debug if it fails
-            # print(f"Colonnes trouvées dans Excel : {df.columns.tolist()}")
-
+            # Mapping basé sur ton screenshot
             col_map = {
-                'Date de debut': 'start_time',
-                'Date de fin': 'end_time', 
+                'Date de debut': 'date_start',
+                'Heure de debut': 'time_start',
+                'Date de fin': 'date_end',
+                'Heure de fin': 'time_end',
                 "Type d'arret": 'failure_type', 
                 'Déscription': 'description'
             }
+            # On renomme pour manipuler plus facilement
             df.rename(columns=col_map, inplace=True)
 
             events = []
             for _, row in df.iterrows():
-                start = pd.to_datetime(row.get('start_time'))
-                end = pd.to_datetime(row.get('end_time'))
+                # 1. Construction Start Datetime
+                start_dt = self.merge_date_time(row.get('date_start'), row.get('time_start'))
                 
-                if pd.isna(start): continue
+                # 2. Construction End Datetime
+                end_dt = self.merge_date_time(row.get('date_end'), row.get('time_end'))
 
-                if timezone.is_naive(start): start = timezone.make_aware(start)
-                if pd.notnull(end) and timezone.is_naive(end): end = timezone.make_aware(end)
-                if pd.isna(end): end = None
+                if not start_dt:
+                    continue # On saute si pas de date de début
 
-                # RAW PARSING: We take exactly what is in the Excel
+                # 3. Récupération Raw du type (MM, PROGRAMME...)
                 raw_type = str(row.get('failure_type', 'AUTRE')).strip().upper()
-                
-                # Handling 'nan' string if pandas read an empty cell as string
-                if raw_type == 'NAN' or raw_type == 'NAT':
+                if raw_type in ['NAN', 'NAT', 'NONE']:
                     raw_type = 'AUTRE'
 
                 events.append(FailureEvent(
-                    start_time=start,
-                    end_time=end,
-                    failure_type=raw_type, # MM, PROGRAMME, EXTERNE...
+                    start_time=start_dt,
+                    end_time=end_dt,
+                    failure_type=raw_type,
                     description=row.get('description', '')
                 ))
             
-            # Clear old events to avoid duplicates during re-ingestion
+            # Nettoyage avant insertion pour éviter les doublons lors des tests
             FailureEvent.objects.all().delete()
             FailureEvent.objects.bulk_create(events)
-            self.stdout.write(self.style.SUCCESS(f"--- {len(events)} pannes importées (Raw types)."))
+            self.stdout.write(self.style.SUCCESS(f"--- {len(events)} pannes importées avec heures précises."))
 
         except Exception as e:
             self.stdout.write(self.style.ERROR(f"Erreur Pannes: {e}"))
-            import traceback
             traceback.print_exc()
 
     def ingest_sensors(self, path, mapping):

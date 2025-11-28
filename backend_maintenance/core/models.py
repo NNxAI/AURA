@@ -27,14 +27,11 @@ class SensorData(models.Model):
         return f"SensorData {self.timestamp}"
 
 class FailureEvent(models.Model):
-    # REMOVED: FAILURE_TYPES hardcoded list. 
-    # We accept whatever is in the Excel file (MM, PROGRAMME, etc.)
-    
     start_time = models.DateTimeField()
     end_time = models.DateTimeField(null=True, blank=True)
     
-    # Changed: Removed choices, simply a CharField
-    failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True) 
+    # CHANGED: Removed 'choices', added db_index for faster searching
+    failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True)
     
     description = models.TextField(blank=True, null=True)
 
@@ -45,14 +42,11 @@ class FailureEvent(models.Model):
         return f"{self.failure_type} ({self.start_time})"
 
 class MaintenancePersonnel(models.Model):
-    # REMOVED: SPECIALIZATION_CHOICES hardcoded list.
-    # Technicians must now be created with specializations matching the Excel codes (e.g., "MM", "ELEC")
-    
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
     
-    # Changed: Removed choices so you can assign "MM" or "MI" to a human
-    specialization = models.CharField(max_length=100) 
+    # CHANGED: Removed 'choices', accepts raw strings like 'MM', 'ELEC'
+    specialization = models.CharField(max_length=100)
     
     phone_number = models.CharField(max_length=20)
     email = models.EmailField(blank=True, null=True)
