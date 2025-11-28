@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 from openai import OpenAI
 from django.conf import settings
-from django.db.models import Q  # <--- IMPORTANT POUR LA RECHERCHE AVANCÉE
+from django.db.models import Q
 from rest_framework import status, viewsets, serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -54,13 +54,12 @@ except Exception as e:
 
 def get_historical_context(failure_type, sensor_data):
     """
-    RAG INTELLIGENT : Ne cherche pas juste les dernières pannes,
-    mais cherche les pannes qui avaient les MÊMES SYMPTÔMES physiques.
+    RAG INTELLIGENT : Cherche les pannes passées avec les MÊMES SYMPTÔMES.
     """
     # 1. Définition des Symptômes Actuels
     keywords = []
     
-    # Vibration (Mots clés basés sur votre Excel)
+    # Vibration
     if sensor_data.get('vibration_motor', 0) > 5 or sensor_data.get('vibration_opposite', 0) > 5:
         keywords.extend(['vibration', 'vibrations', 'palier', 'roulement', 'vis', 'serrage'])
         
@@ -68,23 +67,21 @@ def get_historical_context(failure_type, sensor_data):
     if sensor_data.get('temperature_motor', 0) > 75 or sensor_data.get('temperature_opposite', 0) > 75:
         keywords.extend(['température', 'chauffe', 'thermique', 'refroidissement'])
         
-    # Ampérage / Charge / Process
-    if sensor_data.get('current_intensity', 0) < 10: # Sous-charge
+    # Ampérage
+    if sensor_data.get('current_intensity', 0) < 10: 
         keywords.extend(['courroie', 'accouplement', 'vide'])
-    elif sensor_data.get('current_intensity', 0) > 35: # Surcharge
+    elif sensor_data.get('current_intensity', 0) > 35: 
         keywords.extend(['charge', 'blocage', 'encrassement'])
 
     # Si aucun symptôme critique évident (ex: dérive lente), on cherche des termes génériques
     if not keywords:
         keywords.extend(['bruit', 'anomalie', 'maintenance'])
 
-    # 2. Construction de la requête (OR logic)
-    # On cherche : Type MM ET (Description contient mot1 OU mot2 OU mot3...)
+    # Requête DB
     query = Q(failure_type=failure_type) & ~Q(description__exact='') & ~Q(description__isnull=True)
-    
     keyword_query = Q()
     for word in keywords:
-        keyword_query |= Q(description__icontains=word) # icontains = insensible à la casse
+        keyword_query |= Q(description__icontains=word)
     
     # On combine : Il faut que ce soit le bon type ET que ça parle du bon symptôme
     final_query = query & keyword_query
@@ -94,9 +91,8 @@ def get_historical_context(failure_type, sensor_data):
 
     # Fallback : Si on ne trouve rien avec les mots clés, on prend les derniers MM génériques
     if not relevant_failures:
-        relevant_failures = FailureEvent.objects.filter(
-            failure_type=failure_type
-        ).order_by('-start_time')[:2]
+        # Fallback générique
+        relevant_failures = FailureEvent.objects.filter(failure_type=failure_type).order_by('-start_time')[:2]
 
     if not relevant_failures:
         return "Aucun historique similaire trouvé."
@@ -111,7 +107,7 @@ def get_historical_context(failure_type, sensor_data):
 
 def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
-    Génère un diagnostic expert basé sur les RAW DATA + DRIFTS + HISTORIQUE CIBLÉ.
+    Génère un diagnostic expert.
     """
     OLLAMA_URL = "http://backend_ollama:11434/v1"
     MODEL_NAME = "qwen2.5:1.5b" 
@@ -142,26 +138,23 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
         content = f"""Tu es un Expert Senior en Maintenance chez OCP.
 Alerte '{raw_label}' détectée (Confiance: {confidence}%).
 
---- SYMPTÔMES ACTUELS ---
+--- SYMPTÔMES ---
 Données: Temp {temp_mot}°C, Vib {vib_mot}mm/s, Amp {intensite}A.
 Tendances: {context_str}.
 
---- HISTORIQUE DES PANNES SIMILAIRES (Mêmes symptômes) ---
-Voici comment nous avons résolu des cas identiques par le passé :
+--- HISTORIQUE (Mêmes symptômes) ---
 {historical_context}
 
 --- DIAGNOSTIC ---
-Utilise l'historique pour être précis. Si l'historique parle de "Palier B" ou "Vis d'appui" pour ces vibrations, cite-le.
-
+Analyse la cause racine (électrique, mécanique, hydraulique).
 Réponds au format :
-Observation : [Analyse technique]
-Corrélation Historique : [Ce que les pannes précédentes suggèrent]
-Action Requise : [L'intervention précise à faire]
+Observation : [Analyse]
+Corrélation Historique : [Lien avec le passé]
+Action Requise : [Intervention précise]
 """
     else:
-        content = f"""Tu es Coach Maintenance. Machine: Ventilateur Industriel.
-Statut: NORMAL. Données: {intensite}A, {temp_mot}°C.
-Conseil court maintenance ?"""
+        content = f"""Tu es Coach Maintenance. Statut: NORMAL.
+Données: {intensite}A, {temp_mot}°C. Conseil court maintenance ?"""
 
     try:
         client = OpenAI(base_url=OLLAMA_URL, api_key="ollama")
@@ -277,36 +270,52 @@ def predict_status_api(request):
                 final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
                 ai_input_label = raw_label
 
-            # --- 3. IA Générative (Avec Historique CIBLÉ) ---
+            # --- 3. IA Générative (Conseil) ---
             ai_text = get_ai_advice(data, drift_info, confidence, final_status, ai_input_label)
 
-            # --- 4. Gestion Technicien ---
+            # --- 4. SEMANTIC DISPATCH (NOUVEAU: Assignation par mots-clés) ---
             assigned_tech = None
             if final_status == "ANOMALY":
-                speciality = "MM" if forced_anomaly else raw_label
                 
+                # Analyse sémantique de la réponse de l'IA
+                diagnosis_text = ai_text.lower()
+                target_speciality = "MECANIQUE" # Défaut (MM)
+
+                # Mots clés pour dérouter vers d'autres spécialistes
+                keywords_elec = ['electrique', 'électrique', 'bobinage', 'tension', 'intensité', 'câble', 'disjoncteur', 'alimentation']
+                keywords_hydra = ['hydraulique', 'huile', 'fuite', 'pression', 'débit', 'graissage']
+                
+                if any(k in diagnosis_text for k in keywords_elec):
+                    target_speciality = "ELECTRIQUE"
+                elif any(k in diagnosis_text for k in keywords_hydra):
+                    target_speciality = "HYDRAULIQUE"
+                
+                # Si l'IA détecte une cause électrique, on cherche un électricien
+                # Sinon on garde le mécanicien (MM / MECANIQUE)
+                
+                # Note: Assurez-vous d'avoir des techniciens avec "ELECTRIQUE", "HYDRAULIQUE", "MECANIQUE" (ou "MM") dans la BDD
                 tech = MaintenancePersonnel.objects.filter(
-                    specialization=speciality,
+                    specialization__in=[target_speciality, "MM" if target_speciality == "MECANIQUE" else target_speciality],
                     available=True
                 ).first()
 
                 try:
                     short_reason = ai_text.split("Action Requise :")[1].split('\n')[0].strip()
                 except:
-                    short_reason = f"Vérification : {raw_label}"
+                    short_reason = f"Vérification : {ai_input_label}"
 
                 if tech:
                     assigned_tech = {
                         "found": True,
                         "name": f"{tech.first_name} {tech.last_name}",
                         "phone": tech.phone_number,
-                        "message": f"URGENT AURA: {raw_label}. IA: {short_reason[:60]}..."
+                        "message": f"AURA URGENT: {ai_input_label}. IA: {short_reason[:60]}..."
                     }
                 else:
                     assigned_tech = {
                         "found": False,
                         "name": "Non assigné",
-                        "message": "Aucun technicien disponible."
+                        "message": f"Aucun technicien ({target_speciality}) disponible."
                     }
                 
                 try:
@@ -335,7 +344,6 @@ def predict_status_api(request):
 
     return Response(serializer.errors, status=400)
 
-# ... (Reste du fichier identique)
 class FeedbackSerializer(serializers.Serializer):
     features = serializers.DictField(help_text="JSON capteurs : {'current_intensity': 10, ...}")
     real_label = serializers.CharField(help_text="Le vrai statut (ex: MECANIQUE)")
