@@ -80,25 +80,17 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 import os
 
-if os.environ.get('DB_ENGINE') == 'django.db.backends.postgresql':
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.environ.get('POSTGRES_DB'),
-            'USER': os.environ.get('POSTGRES_USER'),
-            'PASSWORD': os.environ.get('POSTGRES_PASSWORD'),
-            'HOST': os.environ.get('POSTGRES_HOST'), # Le nom du service dans docker-compose
-            'PORT': 5432,
-        }
+# ON FORCE POSTGRESQL (On supprime le if/else pour éviter les erreurs)
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.environ.get('POSTGRES_DB', 'aura_db'),
+        'USER': os.environ.get('POSTGRES_USER', 'aura_user'),
+        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'aura_password'), # ou ton mot de passe réel
+        'HOST': os.environ.get('POSTGRES_HOST', 'db'), # 'db' est le nom du service Docker
+        'PORT': '5432',
     }
-else:
-    # Configuration par défaut (SQLite) pour le dev local rapide
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
-        }
-    }
+}
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

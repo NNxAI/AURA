@@ -20,7 +20,7 @@ services:
     environment:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - OPENROUTER_API_KEY=sk-or-v1-0 #ktb hnaya key dyalk
+      - OPENROUTER_API_KEY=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 #ktb hnaya key dyalk
     depends_on:
       - db
       - redis
