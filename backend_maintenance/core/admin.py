@@ -1,5 +1,4 @@
 from django.contrib import admin
-# J'ai ajouté TrainingFeedback dans les imports 👇
 from .models import SensorData, FailureEvent, MaintenancePersonnel, TrainingFeedback
 
 # ==========================================
@@ -13,6 +12,7 @@ class SensorDataAdmin(admin.ModelAdmin):
         'temperature_motor', 
         'vibration_motor',
         'temperature_opposite',
+        'vibration_opposite',  # <--- ADDED THIS LINE
         'opening_flaps'
     )
     list_filter = ('timestamp',)
@@ -36,19 +36,10 @@ class PersonnelAdmin(admin.ModelAdmin):
     search_fields = ('first_name', 'last_name', 'email')
 
 # ==========================================
-# 4. FEEDBACK UTILISATEUR (NOUVEAU)
+# 4. FEEDBACK UTILISATEUR
 # ==========================================
 @admin.register(TrainingFeedback)
 class TrainingFeedbackAdmin(admin.ModelAdmin):
-    """
-    Permet de voir les corrections envoyées par le Dashboard.
-    C'est ici que tu verras les données qui serviront au ré-entraînement.
-    """
-    # On affiche la date, le label corrigé (la vérité) et le commentaire
     list_display = ('created_at', 'corrected_label', 'expert_comment')
-    
-    # Filtres utiles pour voir combien de "MECANIQUE" ont été signalés par exemple
     list_filter = ('corrected_label', 'created_at')
-    
-    # Recherche par commentaire
     search_fields = ('expert_comment', 'corrected_label')

@@ -3,19 +3,18 @@ from django.db import models
 class SensorData(models.Model):
     timestamp = models.DateTimeField(unique=True, db_index=True)
     
-    # --- MOTEUR (Prioritaire) ---
+    # --- MOTEUR ---
     current_intensity = models.FloatField(null=True, blank=True, verbose_name="Ampérage Moteur")
     temperature_motor = models.FloatField(null=True, blank=True, verbose_name="Temp. Moteur")
     vibration_motor = models.FloatField(null=True, blank=True, verbose_name="Vib. Moteur")
     
-    # --- COTÉ OPPOSÉ (Nouveaux champs) ---
+    # --- COTÉ OPPOSÉ ---
     temperature_opposite = models.FloatField(null=True, blank=True, verbose_name="Temp. Opposé")
     vibration_opposite = models.FloatField(null=True, blank=True, verbose_name="Vib. Opposé")
     
     # --- AUTRES ---
     opening_flaps = models.FloatField(null=True, blank=True, verbose_name="Ouverture Volets")
     
-    # Le reste ira ici (s'il y a d'autres colonnes imprévues)
     extra_data = models.JSONField(default=dict, blank=True)
 
     class Meta:
@@ -28,37 +27,30 @@ class SensorData(models.Model):
         return f"SensorData {self.timestamp}"
 
 class FailureEvent(models.Model):
-    FAILURE_TYPES = [
-        ('MECANIQUE', 'Panne Mécanique'),
-        ('ELECTRIQUE', 'Panne Électrique'),
-        ('HYDRAULIQUE', 'Panne Hydraulique'),
-        ('AUTRE', 'Autre'),
-    ]
     start_time = models.DateTimeField()
     end_time = models.DateTimeField(null=True, blank=True)
-    failure_type = models.CharField(max_length=50, choices=FAILURE_TYPES, default='AUTRE')
+    
+    # CHANGED: Removed 'choices', added db_index for faster searching
+    failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True)
+    
     description = models.TextField(blank=True, null=True)
 
     class Meta:
         ordering = ['-start_time']
-
-# core/models.py
+    
+    def __str__(self):
+        return f"{self.failure_type} ({self.start_time})"
 
 class MaintenancePersonnel(models.Model):
-    SPECIALIZATION_CHOICES = [
-        ('MECANIQUE', 'Mécanique'),
-        ('ELECTRIQUE', 'Électrique'),
-        ('HYDRAULIQUE', 'Hydraulique'),
-        ('AUTOMATISME', 'Automatisme'),
-        ('SUPERVISEUR', 'Superviseur'),
-    ]
-
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
-    specialization = models.CharField(max_length=50)
+    
+    # CHANGED: Removed 'choices', accepts raw strings like 'MM', 'ELEC'
+    specialization = models.CharField(max_length=100)
+    
     phone_number = models.CharField(max_length=20)
     email = models.EmailField(blank=True, null=True)
-    available = models.BooleanField(default=True)  # Utile pour savoir s'il peut intervenir
+    available = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

@@ -2,39 +2,43 @@ from django.core.management.base import BaseCommand
 from core.models import SensorData, FailureEvent
 
 class Command(BaseCommand):
-    help = 'Cherche une panne MM qui possède VRAIMENT des données capteurs'
+    help = 'Cherche une panne MM (Maintenance Mécanique) qui possède des données capteurs'
 
     def handle(self, *args, **options):
         self.stdout.write("Recherche d'une panne avec données capteurs...")
 
-        # 1. Récupérer toutes les pannes de type MM (ou le type que tu as)
-        # Essaie 'MM' ou 'MECANIQUE' selon ce que tu as dans ta base
-        pannes = FailureEvent.objects.filter(failure_type__in=['MM', 'MECANIQUE']).order_by('start_time')
+        # Update: We explicitly look for 'MM' based on your Excel screenshot
+        target_types = ['MM']
+        
+        pannes = FailureEvent.objects.filter(failure_type__in=target_types).order_by('start_time')
+
+        if not pannes.exists():
+             self.stdout.write(self.style.WARNING(f"Aucune panne trouvée avec le type : {target_types}"))
+             self.stdout.write("Types disponibles : " + str(list(FailureEvent.objects.values_list('failure_type', flat=True).distinct())))
+             return
 
         found_data = None
         found_panne = None
 
-        # 2. Boucler jusqu'à trouver une correspondance
         for panne in pannes:
-            # On cherche une donnée capteur PENDANT cette panne
+            # We look for sensor data specifically within the downtime window
             data = SensorData.objects.filter(
                 timestamp__gte=panne.start_time,
-                timestamp__lte=panne.end_time
+                timestamp__lte=panne.end_time if panne.end_time else panne.start_time
             ).first()
 
             if data:
                 found_data = data
                 found_panne = panne
-                break # On a trouvé, on arrête de chercher !
+                break 
 
         if not found_data:
-            self.stdout.write(self.style.ERROR("❌ Impossible de trouver des données capteurs correspondant à une panne 'MM'.").
-            self.stdout.write("Vérifie que tes dates SensorData et FailureEvent se chevauchent."))
+            self.stdout.write(self.style.ERROR("❌ Impossible de trouver des données capteurs correspondant à une panne MM."))
+            self.stdout.write("Conseil : Vérifiez que les dates du CSV capteurs couvrent l'année 2019 (dates de votre Excel).")
             return
 
-        # 3. Afficher le résultat
-        self.stdout.write(self.style.SUCCESS(f"✅ Trouvé ! Panne du {found_panne.start_time}"))
-        self.stdout.write("Copie ce JSON dans Swagger :")
+        self.stdout.write(self.style.SUCCESS(f"✅ Trouvé ! Panne '{found_panne.failure_type}' du {found_panne.start_time}"))
+        self.stdout.write("JSON pour Swagger/Postman :")
         self.stdout.write("---------------------------------------------------")
         print("{")
         print(f'  "current_intensity": {found_data.current_intensity},')
