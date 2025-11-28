@@ -10,3 +10,4 @@ django-cors-headers
 openai
 celery
 openpyxl
+redis>=5.0.0
