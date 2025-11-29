@@ -26,13 +26,13 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 # On ajoute live_dashboard_data à la liste des imports
 from .views import (
-    predict_status_api, 
-    PersonnelViewSet, 
-    submit_feedback_api, 
-    FeedbackManagementViewSet, 
+    predict_status_api,
+    PersonnelViewSet,
+    submit_feedback_api,
+    FeedbackManagementViewSet,
     AlertViewSet,
-    SensorDataViewSet
-    live_dashboard_data 
+    SensorDataViewSet,
+    live_dashboard_data,
 )
 
 router = DefaultRouter()
