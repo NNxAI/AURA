@@ -31,6 +31,7 @@ from .views import (
     submit_feedback_api, 
     FeedbackManagementViewSet, 
     AlertViewSet,
+    SensorDataViewSet
     live_dashboard_data 
 )
 
@@ -38,7 +39,7 @@ router = DefaultRouter()
 router.register(r'personnel', PersonnelViewSet)
 router.register(r'feedbacks', FeedbackManagementViewSet)
 router.register(r'alerts', AlertViewSet)
-
+router.register(r'sensors', SensorDataViewSet, basename='sensors')
 urlpatterns = [
     # L'IA qui prédit
     path('predict/', predict_status_api, name='predict'),

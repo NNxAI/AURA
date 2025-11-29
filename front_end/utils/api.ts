@@ -46,10 +46,17 @@ export interface PredictionRequest {
 }
 
 export interface PredictionResponse {
-  status: 'NORMAL' | 'ANOMALY';
+  status: 'NORMAL' | 'ANOMALY' | 'OFFLINE';
   confidence: string;
   alert: boolean;
   ai_diagnosis: string;
+  type_detail?: string;
+  technician_alert?: {
+    found: boolean;
+    name: string;
+    phone?: string;
+    message: string;
+  };
 }
 
 export async function predictStatus(data: PredictionRequest): Promise<PredictionResponse> {
@@ -111,6 +118,11 @@ export interface AlertLog {
   temperature: number;
   vibration: number;
   severity: 'Critical' | 'Warning' | 'Optimal';
+  status?: 'pending' | 'assigned' | 'resolved';
+  type_detail?: string;
+  ai_diagnosis?: string;
+  technician_name?: string;
+  technician_role?: string;
 }
 
 export async function getAlerts(): Promise<AlertLog[]> {
@@ -130,6 +142,29 @@ export async function deleteAlert(id: number): Promise<void> {
   });
 }
 
+export async function updateAlert(id: number, data: Partial<AlertLog>): Promise<AlertLog> {
+  return fetchAPI(`/alerts/${id}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+// Sensor Data API
+export interface SensorData {
+  id?: number;
+  timestamp: string;
+  current_intensity: number | null;
+  temperature_motor: number | null;
+  vibration_motor: number | null;
+  temperature_opposite: number | null;
+  vibration_opposite: number | null;
+  opening_flaps: number | null;
+}
+
+export async function getSensorData(limit: number = 50): Promise<SensorData[]> {
+  return fetchAPI(`/sensors/?limit=${limit}`);
+}
+
 export default {
   predictStatus,
   getTechnicians,
@@ -138,5 +173,7 @@ export default {
   deleteTechnician,
   getAlerts,
   createAlert,
+  updateAlert,
   deleteAlert,
+  getSensorData,
 };
