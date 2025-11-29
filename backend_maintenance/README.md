@@ -257,3 +257,39 @@ If something fails, revisit Troubleshooting (Step 15).
 ---
 ### 20. Questions?
 If you get stuck, gather: output of `docker compose ps`, `docker compose logs web`, and the exact command you ran. Those three usually pinpoint the issue.
+
+
+
+## 🚀 Simulation Temps Réel & IA Générative
+
+Ce projet intègre une simulation de flux de données industrielles en temps réel connectée à un LLM (OpenRouter/GPT-4o) pour le diagnostic des pannes.
+
+### Prérequis
+1. Obtenir une clé API sur [OpenRouter](https://openrouter.ai/).
+2. OPENROUTER_API_KEY=sk-or-v1-votre-cle-ici...
+
+
+
+nstallation & Démarrage Lancer l'environnement Docker :
+
+sudo docker-compose up -d --build
+
+Préparer la base de données et l'IA :
+(À faire une seule fois au début)
+
+# Migration de la structure DB
+sudo docker-compose exec web python manage.py migrate
+
+# Ingestion des données historiques
+sudo docker-compose exec web python manage.py ingest_full_data
+
+# Entraînement du modèle et définition de la date de coupure (Train/Test split)
+sudo docker-compose exec web python manage.py train_model
+
+# Redémarrer pour charger le nouveau modèle
+sudo docker-compose restart web
+📡 Lancer la Démo
+Démarrer le flux de données (Backend) :
+Cette commande rejoue les données de la dernière panne connue (Décembre 2019) comme si elle arrivait maintenant.
+
+sudo docker-compose exec web python manage.py simulate_stream --speed 1.0 
