@@ -10,7 +10,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
-
+from django.utils import timezone
+from .models import PredictionLog
 # Imports locaux
 from .serializers import (
     SensorDataInputSerializer, 
@@ -105,17 +106,33 @@ def get_historical_context(failure_type, sensor_data):
     
     return history_text
 
+# Assure-toi d'avoir cet import en haut du fichier
+import os 
+
 def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
-    Génère un diagnostic expert.
+    Génère un diagnostic expert via OpenRouter (GPT-4o-mini / Gemini / Llama 3).
     """
-    OLLAMA_URL = "http://backend_ollama:11434/v1"
-    MODEL_NAME = "qwen2.5:1.5b" 
+    # Configuration OpenRouter
+    OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+    # URL officielle d'OpenRouter
+    API_BASE_URL = "https://openrouter.ai/api/v1" 
+    
+    # Choix du modèle : 
+    # "openai/gpt-4o-mini" (Rapide, intelligent, pas cher)
+    # "google/gemini-2.0-flash-exp:free" (Gratuit actuellement sur OpenRouter)
+    MODEL_NAME = "openai/gpt-4o-mini"
+
+    # Si pas de clé, on renvoie un message par défaut pour ne pas planter
+    if not OPENROUTER_API_KEY:
+        return "⚠️ Clé API OpenRouter manquante. Vérifiez votre .env ou docker-compose."
 
     temp_mot = sensor_data.get('temperature_motor', 0)
     vib_mot = sensor_data.get('vibration_motor', 0)
     intensite = sensor_data.get('current_intensity', 0)
 
+    # ... (Le reste de la logique de contexte 'behavior_desc' reste inchangé) ...
+    
     # Analyse Drifts
     vib_drift = drift_data.get('vibration_motor_drift', 0)
     temp_drift = drift_data.get('temperature_motor_drift', 0)
@@ -128,48 +145,58 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     
     context_str = ", ".join(behavior_desc) if behavior_desc else "Signaux stables"
 
-    # Récupération de l'historique CIBLÉ sur les symptômes
+    # Récupération de l'historique
     historical_context = "N/A"
     if status_label == "ANOMALY":
-        # On passe sensor_data pour filtrer par symptôme
         historical_context = get_historical_context(raw_label, sensor_data)
 
+    # Prompt optimisé
     if status_label == "ANOMALY":
-        content = f"""Tu es un Expert Senior en Maintenance chez OCP.
-Alerte '{raw_label}' détectée (Confiance: {confidence}%).
-
---- SYMPTÔMES ---
+        content = f"""Tu es un Expert Maintenance chez OCP. Agis vite.
+Alerte '{raw_label}' (Confiance: {confidence}%).
 Données: Temp {temp_mot}°C, Vib {vib_mot}mm/s, Amp {intensite}A.
 Tendances: {context_str}.
-
---- HISTORIQUE (Mêmes symptômes) ---
+Historique similaire:
 {historical_context}
 
---- DIAGNOSTIC ---
-Analyse la cause racine (électrique, mécanique, hydraulique).
-Réponds au format :
-Observation : [Analyse]
-Corrélation Historique : [Lien avec le passé]
-Action Requise : [Intervention précise]
+Analyse la cause racine et donne 1 action précise.
+Format :
+OBSERVATION: [Quoi]
+CAUSE: [Pourquoi]
+ACTION: [Comment]
 """
     else:
-        content = f"""Tu es Coach Maintenance. Statut: NORMAL.
-Données: {intensite}A, {temp_mot}°C. Conseil court maintenance ?"""
+        # On ne devrait pas passer ici souvent si tu as mis l'optimisation "Only Anomaly"
+        content = f"Machine saine. {intensite}A, {temp_mot}°C. Un conseil bref ?"
 
     try:
-        client = OpenAI(base_url=OLLAMA_URL, api_key="ollama")
+        # Initialisation du client OpenAI pointant vers OpenRouter
+        client = OpenAI(
+            base_url=API_BASE_URL,
+            api_key=OPENROUTER_API_KEY,
+        )
+        
         response = client.chat.completions.create(
             model=MODEL_NAME,
-            messages=[{"role": "user", "content": content}],
-            max_tokens=250, 
-            temperature=0.1, 
+            messages=[
+                {"role": "system", "content": "Tu es un assistant industriel concis."},
+                {"role": "user", "content": content}
+            ],
+            max_tokens=200, 
+            temperature=0.1,
+            # OpenRouter specific headers (optionnel mais recommandé)
+            extra_headers={
+                "HTTP-Referer": "https://github.com/ton-repo", # Mets ton github
+                "X-Title": "AURA Maintenance",
+            },
         )
         return response.choices[0].message.content
-    except:
-        return "Analyse IA indisponible."
+    except Exception as e:
+        print(f"❌ Erreur OpenRouter : {e}")
+        return "Analyse IA indisponible (Erreur API)."
 
 # ==========================================
-# 3. FEATURE ENGINEERING
+# 3. FEATURE ENGINEERING (Version Blindée)
 # ==========================================
 def prepare_features(input_data):
     base_cols = [
@@ -177,33 +204,34 @@ def prepare_features(input_data):
         'temperature_opposite', 'vibration_opposite', 'opening_flaps'
     ]
     
+    # Récupération de l'historique
     history_qs = SensorData.objects.all().order_by('-timestamp')[:150]
     df = pd.DataFrame(list(history_qs.values(*base_cols)))
     
+    # Gestion du cas "Base vide"
     if df.empty:
-        df = pd.DataFrame(columns=base_cols)
+        df = pd.DataFrame([input_data], columns=base_cols) # On s'utilise soi-même comme historique
     else:
         df = df.iloc[::-1].reset_index(drop=True)
-
-    current_row = pd.DataFrame([input_data])
-    df = pd.concat([df, current_row], ignore_index=True)
+        current_row = pd.DataFrame([input_data])
+        df = pd.concat([df, current_row], ignore_index=True)
 
     SHORT_WINDOW = 6
     LONG_WINDOW = 144
 
-    final_vector = {k: input_data[k] for k in base_cols}
+    final_vector = {k: float(input_data[k] or 0) for k in base_cols}
     drift_info = {}
 
     for col in ['vibration_motor', 'temperature_motor', 'current_intensity']:
-        rolling_short = df[col].rolling(window=SHORT_WINDOW).mean()
-        rolling_long = df[col].rolling(window=LONG_WINDOW).mean()
+        # Conversion forcée en numérique pour éviter les erreurs de type
+        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        
+        rolling_short = series.rolling(window=SHORT_WINDOW, min_periods=1).mean()
+        rolling_long = series.rolling(window=LONG_WINDOW, min_periods=1).mean()
         
         val_short = rolling_short.iloc[-1]
         val_long = rolling_long.iloc[-1]
         
-        if pd.isna(val_short): val_short = input_data[col]
-        if pd.isna(val_long): val_long = input_data[col]
-
         drift = val_short - val_long
         
         final_vector[f'{col}_drift'] = drift
@@ -211,11 +239,15 @@ def prepare_features(input_data):
         drift_info[f'{col}_drift'] = drift
 
     ordered_values = []
+    # Construction du vecteur final selon l'ordre appris par l'IA
     for feature_name in model_features:
-        ordered_values.append(final_vector.get(feature_name, 0))
+        val = final_vector.get(feature_name, 0)
+        # --- PROTECTION ANTI-PLANTAGE ---
+        if pd.isna(val) or val is None or np.isinf(val):
+            val = 0.0
+        ordered_values.append(val)
 
     return ordered_values, drift_info
-
 # ==========================================
 # 4. API PREDICTION
 # ==========================================
@@ -384,3 +416,114 @@ class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
     permission_classes = []
+
+
+@swagger_auto_schema(method='post', request_body=SensorDataInputSerializer)
+@api_view(['POST'])
+@permission_classes([AllowAny]) # <-- IMPORTANT: AllowAny pour faciliter le script de simulation
+def predict_status_api(request):
+    if not model:
+        return Response({"error": "Modèle non chargé"}, status=503)
+
+    serializer = SensorDataInputSerializer(data=request.data)
+    if serializer.is_valid():
+        data = serializer.validated_data
+        
+        # === 1. ENREGISTREMENT "LIVE" (Simulation Capteur Réel) ===
+        # On sauvegarde la donnée entrante comme si elle venait d'être lue
+        # Cela permet au Feature Engineering de calculer le "Drift" par rapport à "maintenant"
+        SensorData.objects.create(
+            timestamp=timezone.now(),
+            current_intensity=data['current_intensity'],
+            temperature_motor=data['temperature_motor'],
+            vibration_motor=data['vibration_motor'],
+            temperature_opposite=data['temperature_opposite'],
+            vibration_opposite=data['vibration_opposite'],
+            opening_flaps=data['opening_flaps']
+        )
+
+        try:
+            # --- 0. OFF-LINE CHECK ---
+            if data['current_intensity'] < 1.0:
+                final_status = "OFFLINE"
+                confidence = 100.0
+                ai_text = "Machine à l'arrêt."
+                # On sauvegarde quand même le log
+                PredictionLog.objects.create(
+                    temperature=data['temperature_motor'],
+                    vibration=data['vibration_motor'],
+                    amp=data['current_intensity'],
+                    status=final_status,
+                    confidence=confidence,
+                    ai_diagnosis=ai_text
+                )
+                return Response({"status": "OFFLINE", "confidence": "100%"})
+
+            # --- 1. Feature Engineering ---
+            features_vector, drift_info = prepare_features(data)
+            
+            # --- 2. Prédiction ML ---
+            # ... (Garde ton code ML existant ici : Hard Rules + Model Predict) ...
+            # Pour l'exemple, je simplifie l'appel existant :
+            features_scaled = scaler.transform(np.array([features_vector]))
+            pred_idx = model.predict(features_scaled)[0]
+            raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+            
+            confidence = 99.9 # Simplifié pour l'exemple, garde ton calcul de proba
+            if hasattr(model, "predict_proba"):
+                confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
+
+            final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
+            
+            # --- 3. IA Générative ---
+            ai_text = get_ai_advice(data, drift_info, confidence, final_status, raw_label)
+
+            # === 4. SAUVEGARDE DU LOG POUR LE DASHBOARD LIVE ===
+            PredictionLog.objects.create(
+                temperature=data['temperature_motor'],
+                vibration=data['vibration_motor'],
+                amp=data['current_intensity'],
+                status=final_status,
+                confidence=confidence,
+                ai_diagnosis=ai_text
+            )
+
+            # ... (Garde ta logique d'Alert et d'assignation technicien ici) ...
+
+            return Response({
+                "status": final_status,
+                "type_detail": raw_label,
+                "confidence": f"{confidence}%",
+                "alert": final_status != "NORMAL",
+                "ai_diagnosis": ai_text
+            })
+
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return Response({"error": str(e)}, status=500)
+
+    return Response(serializer.errors, status=400)
+
+# === NOUVELLE API POUR LE GRAPHIQUE EN TEMPS RÉEL ===
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def live_dashboard_data(request):
+    """
+    Retourne les 20 derniers points pour le Dashboard.
+    """
+    logs = PredictionLog.objects.all().order_by('-timestamp')[:20]
+    data = []
+    for log in reversed(logs):
+        data.append({
+            "time": log.timestamp.strftime("%H:%M:%S"),
+            "temperature": log.temperature,
+            "vibration": log.vibration,
+            
+            # --- AJOUTE CES LIGNES ICI ---
+            "amp": log.amp,                  # L'ampérage
+            "confidence": log.confidence,    # Le pourcentage de confiance (ex: 99.9%)
+            "diagnosis": log.ai_diagnosis,   
+            "status": log.status
+        })
+    return Response(data)

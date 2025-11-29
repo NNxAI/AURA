@@ -1,9 +1,14 @@
 from django.contrib import admin
-from .models import SensorData, FailureEvent, MaintenancePersonnel, TrainingFeedback
+from .models import (
+    SensorData, 
+    FailureEvent, 
+    MaintenancePersonnel, 
+    TrainingFeedback,
+    Alert,          
+    PredictionLog   
+)
 
-# ==========================================
-# 1. DONNÉES CAPTEURS (Historique)
-# ==========================================
+# 1. CAPTEURS (On garde, ça semblait marcher)
 @admin.register(SensorData)
 class SensorDataAdmin(admin.ModelAdmin):
     list_display = (
@@ -12,34 +17,39 @@ class SensorDataAdmin(admin.ModelAdmin):
         'temperature_motor', 
         'vibration_motor',
         'temperature_opposite',
-        'vibration_opposite',  # <--- ADDED THIS LINE
+        'vibration_opposite', 
         'opening_flaps'
     )
     list_filter = ('timestamp',)
-    search_fields = ('timestamp',)
 
-# ==========================================
-# 2. GESTION DES PANNES
-# ==========================================
+# 2. PANNES
 @admin.register(FailureEvent)
 class FailureEventAdmin(admin.ModelAdmin):
     list_display = ('failure_type', 'start_time', 'end_time', 'description')
-    list_filter = ('failure_type', 'start_time')
+    list_filter = ('failure_type',)
 
-# ==========================================
-# 3. ÉQUIPE MAINTENANCE
-# ==========================================
+# 3. PERSONNEL
 @admin.register(MaintenancePersonnel)
 class PersonnelAdmin(admin.ModelAdmin):
-    list_display = ('first_name', 'last_name', 'specialization', 'phone_number', 'email', 'available')
-    list_filter = ('specialization', 'available')
-    search_fields = ('first_name', 'last_name', 'email')
+    list_display = ('first_name', 'last_name', 'specialization', 'available')
 
-# ==========================================
-# 4. FEEDBACK UTILISATEUR
-# ==========================================
+# 4. FEEDBACK
 @admin.register(TrainingFeedback)
 class TrainingFeedbackAdmin(admin.ModelAdmin):
     list_display = ('created_at', 'corrected_label', 'expert_comment')
-    list_filter = ('corrected_label', 'created_at')
-    search_fields = ('expert_comment', 'corrected_label')
+
+# ==========================================
+# 5. ALERTES (VERSION SIMPLIFIÉE POUR RÉPARER LE CRASH)
+# ==========================================
+@admin.register(Alert)
+class AlertAdmin(admin.ModelAdmin):
+    # On laisse vide pour l'instant. Django affichera les colonnes par défaut.
+    pass 
+
+# ==========================================
+# 6. PRÉDICTIONS (VERSION SIMPLIFIÉE POUR RÉPARER LE CRASH)
+# ==========================================
+@admin.register(PredictionLog)
+class PredictionLogAdmin(admin.ModelAdmin):
+    # On laisse vide pour l'instant.
+    pass

@@ -88,3 +88,21 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"Alert {self.asset_id} - {self.severity} ({self.timestamp})"
+    
+class PredictionLog(models.Model):
+    timestamp = models.DateTimeField(auto_now_add=True)
+    # Les données d'entrée
+    temperature = models.FloatField()
+    vibration = models.FloatField()
+    amp = models.FloatField()
+    
+    # Le résultat de l'IA
+    status = models.CharField(max_length=20) # NORMAL / ANOMALY
+    confidence = models.FloatField()
+    ai_diagnosis = models.TextField(blank=True, null=True)
+
+    class Meta:
+        ordering = ['-timestamp']
+
+    def __str__(self):
+        return f"{self.timestamp.strftime('%H:%M:%S')} - {self.status} ({self.confidence}%)"
