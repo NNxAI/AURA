@@ -76,14 +76,23 @@ class Alert(models.Model):
         ('Warning', 'Warning'),
         ('Optimal', 'Optimal'),
     ]
+    
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('assigned', 'Assigned'),
+        ('resolved', 'Resolved'),
+    ]
 
     asset_id = models.CharField(max_length=100)
     timestamp = models.DateTimeField(auto_now_add=True)
     temperature = models.FloatField()
     vibration = models.FloatField()
     severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     type_detail = models.CharField(max_length=100, blank=True, null=True)
     ai_diagnosis = models.TextField(blank=True, null=True)
+    technician_name = models.CharField(max_length=100, blank=True, null=True)
+    technician_role = models.CharField(max_length=100, blank=True, null=True)
 
     class Meta:
         ordering = ['-timestamp']

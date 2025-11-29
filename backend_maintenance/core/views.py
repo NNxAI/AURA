@@ -16,7 +16,8 @@ from .serializers import (
     SensorDataInputSerializer, 
     PersonnelSerializer, 
     TrainingFeedbackSerializer, 
-    AlertSerializer
+    AlertSerializer,
+    SensorDataSerializer
 )
 from .models import (
     MaintenancePersonnel, 
@@ -325,10 +326,15 @@ def predict_status_api(request):
                         vibration=data['vibration_motor'],
                         severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning',
                         type_detail=raw_label,
-                        ai_diagnosis=ai_text
+                        ai_diagnosis=ai_text,
+                        technician_name=assigned_tech["name"],
+                        technician_role=tech.specialization if tech else target_speciality
                     )
-                except:
-                    pass
+                    print(f"✅ Alert created: {raw_label} - Technician: {assigned_tech['name']}")
+                except Exception as e:
+                    print(f"⚠️ Failed to create alert: {e}")
+                    import traceback
+                    traceback.print_exc()
 
             return Response({
                 "status": final_status,
@@ -386,3 +392,16 @@ class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
     permission_classes = []
+
+class SensorDataViewSet(viewsets.ModelViewSet):
+    queryset = SensorData.objects.all().order_by('-timestamp')
+    serializer_class = SensorDataSerializer
+    permission_classes = []
+    
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Allow filtering by limit for recent data
+        limit = self.request.query_params.get('limit', None)
+        if limit:
+            queryset = queryset[:int(limit)]
+        return queryset

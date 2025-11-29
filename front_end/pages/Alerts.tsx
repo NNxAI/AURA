@@ -13,11 +13,16 @@ import {
   ThumbsDown,
   LayoutDashboard,
   ChevronDown,
-  Zap
+  Zap,
+  Sparkles,
+  Award,
+  TrendingDown,
+  Shield
 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import { ChartData, ChartOptions } from 'chart.js';
-import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician, predictStatus } from '../utils/api';
+import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician, predictStatus, getSensorData, SensorData, updateAlert } from '../utils/api';
+import Toast from '../components/Toast';
 
 // --- Types & Interfaces ---
 
@@ -34,6 +39,8 @@ interface AlertLog {
   severity: Severity;
   typeDetail?: string;
   aiDiagnosis?: string;
+  technicianName?: string;
+  technicianRole?: string;
 }
 
 // --- Logic Helpers ---
@@ -58,33 +65,74 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
 
   let match: Technician | undefined;
   let reason = '';
-  let color = 'bg-slate-100 text-slate-700';
+  let color = 'bg-blue-100 text-blue-700';
   let targetSpecialization: string | null = null;
 
-  // Logic: Overheating -> Electrical / Automation
-  if (alert.temp > 90) {
-    match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
-    targetSpecialization = match?.specialization || 'ELECTRIQUE';
-    reason = 'Specialist in thermal regulation.';
-    color = 'bg-blue-100 text-blue-700';
-  }
-  // Logic: Vibration -> Mechanical
-  else if (alert.vibration > 8) {
-    match = availableTechs.find(t => t.specialization === 'MECANIQUE');
-    targetSpecialization = 'MECANIQUE';
-    reason = 'Expert in rotary equipment.';
-    color = 'bg-purple-100 text-purple-700';
+  // PRIORITY 1: Use AI-assigned technician if available
+  if (alert.technicianName && alert.technicianName !== 'Non assigné') {
+    match = technicians.find(t => 
+      `${t.first_name} ${t.last_name}` === alert.technicianName
+    );
+    
+    if (match) {
+      targetSpecialization = match.specialization;
+      reason = 'Selected expert';
+      color = 'bg-gradient-to-r from-blue-500 to-purple-500 text-white';
+    }
   }
 
-  // Default fallback if specific specialist not found
+  // PRIORITY 2: Use AI-assigned role if technician not found but role exists
+  if (!match && alert.technicianRole) {
+    targetSpecialization = alert.technicianRole;
+    match = availableTechs.find(t => t.specialization === alert.technicianRole);
+    reason = `Recommended ${alert.technicianRole} specialist`;
+    color = 'bg-blue-100 text-blue-700';
+  }
+
+  // PRIORITY 3: Fallback to frontend logic based on alert type
+  if (!match && alert.typeDetail) {
+    const type = alert.typeDetail.toUpperCase();
+    
+    if (type.includes('SURCHAUFFE') || type.includes('ELECTRIQUE')) {
+      targetSpecialization = 'ELECTRIQUE';
+      match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
+      reason = 'Specialist in electrical/thermal issues';
+    } else if (type.includes('VIBRATION') || type.includes('MECANIQUE')) {
+      targetSpecialization = 'MECANIQUE';
+      match = availableTechs.find(t => t.specialization === 'MECANIQUE');
+      reason = 'Expert in mechanical/vibration issues';
+    } else if (type.includes('HYDRAULIQUE')) {
+      targetSpecialization = 'HYDRAULIQUE';
+      match = availableTechs.find(t => t.specialization === 'HYDRAULIQUE');
+      reason = 'Hydraulic systems specialist';
+    }
+  }
+
+  // PRIORITY 4: Legacy logic based on sensor values
+  if (!match) {
+    if (alert.temp > 90) {
+      match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
+      targetSpecialization = match?.specialization || 'ELECTRIQUE';
+      reason = 'Specialist in thermal regulation';
+      color = 'bg-blue-100 text-blue-700';
+    } else if (alert.vibration > 8) {
+      match = availableTechs.find(t => t.specialization === 'MECANIQUE');
+      targetSpecialization = 'MECANIQUE';
+      reason = 'Expert in rotary equipment';
+      color = 'bg-purple-100 text-purple-700';
+    }
+  }
+
+  // PRIORITY 5: Default fallback to supervisor
   if (!match) {
     match = availableTechs.find(t => t.specialization === 'SUPERVISEUR') || availableTechs[0];
     targetSpecialization = match?.specialization || 'SUPERVISEUR';
-    reason = 'General maintenance.';
+    reason = 'General maintenance supervisor';
   }
 
   if (!match) {
     return {
+      id: 0,
       name: 'Unassigned',
       role: 'N/A',
       initials: 'NA',
@@ -95,11 +143,11 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
   }
 
   // Get all technicians with the same specialization
-  const sameSpezialization = technicians.filter(t => t.specialization === targetSpecialization);
+  const sameSpecialization = technicians.filter(t => t.specialization === targetSpecialization);
 
-  // Sort: recommended first, then available, then unavailable
-  const sortedTechnicians = sameSpezialization.sort((a, b) => {
-    // Recommended technician always first
+  // Sort: AI-recommended first, then available, then unavailable
+  const sortedTechnicians = sameSpecialization.sort((a, b) => {
+    // AI-recommended technician always first
     if (a.id === match!.id) return -1;
     if (b.id === match!.id) return 1;
 
@@ -111,6 +159,7 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
   });
 
   return {
+    id: match.id,
     name: `${match.first_name} ${match.last_name}`,
     role: match.specialization,
     initials: `${match.first_name[0]}${match.last_name[0]}`,
@@ -140,20 +189,26 @@ const formatExactTime = (timestamp: string) => {
 const Alerts = () => {
   const [data, setData] = useState<AlertLog[]>([]);
   const [technicians, setTechnicians] = useState<Technician[]>([]);
+  const [sensorHistory, setSensorHistory] = useState<SensorData[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedAlert, setSelectedAlert] = useState<AlertLog | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState(false);
   const [showTechnicianList, setShowTechnicianList] = useState(false);
   const [selectedTechnicianId, setSelectedTechnicianId] = useState<number | null>(null);
   const [simulating, setSimulating] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackRating, setFeedbackRating] = useState<'helpful' | 'not-helpful' | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
-  // Fetch alerts and technicians from backend
+  // Fetch alerts, technicians, and sensor data from backend
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [alertsData, techniciansData] = await Promise.all([
+        const [alertsData, techniciansData, sensorData] = await Promise.all([
           getAlerts(),
-          getTechnicians()
+          getTechnicians(),
+          getSensorData(30) // Get last 30 sensor readings for chart
         ]);
 
         // Transform API data to component format
@@ -168,10 +223,13 @@ const Alerts = () => {
           severity: alert.severity,
           typeDetail: alert.type_detail,
           aiDiagnosis: alert.ai_diagnosis,
+          technicianName: alert.technician_name,
+          technicianRole: alert.technician_role,
         }));
 
         setData(transformedAlerts);
         setTechnicians(techniciansData);
+        setSensorHistory(sensorData);
 
         // Optional: Select the first alert by default if available
         if (transformedAlerts.length > 0) {
@@ -265,13 +323,25 @@ const Alerts = () => {
 
       // The backend already creates an alert during prediction, so we just need to refresh the list
       if (prediction.alert && prediction.status === 'ANOMALY') {
-        console.log('Anomaly detected! Refreshing alerts list...');
+        console.log('Anomaly detected! Waiting for backend to save...');
 
-        // Wait a moment for the backend to finish creating the alert
-        await new Promise(resolve => setTimeout(resolve, 500));
+        // Store current latest alert ID to check for updates
+        const currentLatestId = data.length > 0 ? data[0].id : null;
 
-        // Refresh alerts list
-        const updatedAlerts = await getAlerts();
+        // Wait for the backend to finish creating the alert (increased to 2s)
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        console.log('Refreshing alerts list...');
+        let updatedAlerts = await getAlerts();
+
+        // Retry logic: If the latest alert hasn't changed, wait a bit more and try again
+        // This handles cases where the DB write is slower than expected
+        if (updatedAlerts.length > 0 && updatedAlerts[0].id?.toString() === currentLatestId) {
+          console.log('New alert not found yet, retrying fetch...');
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          updatedAlerts = await getAlerts();
+        }
+
         const transformedAlerts: AlertLog[] = updatedAlerts.map((alert) => ({
           id: alert.id?.toString() || 'N/A',
           assetId: alert.asset_id,
@@ -282,12 +352,16 @@ const Alerts = () => {
           vibration: alert.vibration,
           severity: alert.severity,
           typeDetail: alert.type_detail,
+          aiDiagnosis: alert.ai_diagnosis,
+          technicianName: alert.technician_name,
+          technicianRole: alert.technician_role,
         }));
 
         setData(transformedAlerts);
 
         // Select the newest alert (first in the list)
         if (transformedAlerts.length > 0) {
+          console.log('Selecting new alert:', transformedAlerts[0]);
           setSelectedAlert(transformedAlerts[0]);
         }
 
@@ -319,32 +393,100 @@ const Alerts = () => {
     }
   }, [selectedAlert]);
 
-  // Chart Config (Sparkline)
-  const sparklineData: ChartData<'line'> = {
-    labels: Array.from({ length: 10 }, (_, i) => `${i * 6}m`),
-    datasets: [{
-      data: selectedAlert ? [
-        selectedAlert.temp - 5, selectedAlert.temp - 2, selectedAlert.temp,
-        selectedAlert.temp + 2, selectedAlert.temp - 1, selectedAlert.temp + 1,
-        selectedAlert.temp + 3, selectedAlert.temp, selectedAlert.temp - 2, selectedAlert.temp
-      ] : [],
-      borderColor: selectedAlert?.severity === 'Critical' ? '#ef5350' : '#FDB913',
-      borderWidth: 2,
+  // Chart Config (Sparkline) - Using REAL sensor data
+  // Determine which sensor data to show based on alert type
+  const isTemperatureAlert = selectedAlert?.typeDetail?.includes('SURCHAUFFE') || 
+                              (selectedAlert?.temp && selectedAlert.temp > 80);
+  const isVibrationAlert = selectedAlert?.typeDetail?.includes('VIBRATION') || 
+                           (selectedAlert?.vibration && selectedAlert.vibration > 6);
+  
+  // Build datasets based on alert type
+  const datasets = [];
+  
+  if (isTemperatureAlert) {
+    datasets.push({
+      label: 'Temperature Motor (°C)',
+      data: sensorHistory.slice(0, 20).reverse().map(s => s.temperature_motor || 0),
+      borderColor: '#ef5350',
+      backgroundColor: 'rgba(239, 83, 80, 0.1)',
+      borderWidth: 2.5,
       tension: 0.4,
-      pointRadius: 0,
-      fill: {
-        target: 'origin',
-        above: selectedAlert?.severity === 'Critical' ? 'rgba(239, 83, 80, 0.05)' : 'rgba(253, 185, 19, 0.05)',
-      }
-    }],
+      pointRadius: 2,
+      pointBackgroundColor: '#ef5350',
+      fill: true,
+    });
+  }
+  
+  if (isVibrationAlert) {
+    datasets.push({
+      label: 'Vibration Motor (mm/s)',
+      data: sensorHistory.slice(0, 20).reverse().map(s => s.vibration_motor || 0),
+      borderColor: '#8b5cf6',
+      backgroundColor: 'rgba(139, 92, 246, 0.1)',
+      borderWidth: 2.5,
+      tension: 0.4,
+      pointRadius: 2,
+      pointBackgroundColor: '#8b5cf6',
+      fill: true,
+    });
+  }
+  
+  // If neither condition met, show temperature by default
+  if (datasets.length === 0) {
+    datasets.push({
+      label: 'Temperature Motor (°C)',
+      data: sensorHistory.slice(0, 20).reverse().map(s => s.temperature_motor || 0),
+      borderColor: '#FDB913',
+      backgroundColor: 'rgba(253, 185, 19, 0.1)',
+      borderWidth: 2.5,
+      tension: 0.4,
+      pointRadius: 2,
+      pointBackgroundColor: '#FDB913',
+      fill: true,
+    });
+  }
+
+  const sparklineData: ChartData<'line'> = {
+    labels: sensorHistory.slice(0, 20).reverse().map((s, i) => {
+      const date = new Date(s.timestamp);
+      return `${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
+    }),
+    datasets: datasets,
   };
 
   const sparklineOptions: ChartOptions<'line'> = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: { display: false },
-      tooltip: { enabled: true }
+      legend: { 
+        display: true,
+        position: 'top',
+        labels: {
+          color: '#94a3b8',
+          font: { size: 10 },
+          usePointStyle: true,
+          boxWidth: 6
+        }
+      },
+      tooltip: { 
+        enabled: true,
+        callbacks: {
+          label: (context) => {
+            let label = context.dataset.label || '';
+            if (label) {
+              label += ': ';
+            }
+            if (context.parsed.y !== null) {
+              if (context.dataset.label?.includes('Vibration')) {
+                label += context.parsed.y.toFixed(2) + ' mm/s';
+              } else {
+                label += context.parsed.y.toFixed(1) + '°C';
+              }
+            }
+            return label;
+          }
+        }
+      }
     },
     scales: {
       x: {
@@ -352,7 +494,9 @@ const Alerts = () => {
         grid: { display: false },
         ticks: {
           color: '#94a3b8',
-          font: { size: 10 }
+          font: { size: 9 },
+          maxRotation: 45,
+          minRotation: 0
         }
       },
       y: {
@@ -363,13 +507,19 @@ const Alerts = () => {
         ticks: {
           color: '#94a3b8',
           font: { size: 10 }
+        },
+        title: {
+          display: true,
+          text: isVibrationAlert && !isTemperatureAlert ? 'Vibration (mm/s)' : 'Temperature (°C)',
+          color: '#94a3b8',
+          font: { size: 10 }
         }
       }
     },
   };
 
-  // Get AI recommendation
-  const aiRecommendation = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
+  // Get AI recommendation (now handles backend AI assignment automatically)
+  let aiRecommendation = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
 
   // If user manually selected a technician, use that one; otherwise use AI recommendation
   let technician = aiRecommendation;
@@ -383,11 +533,12 @@ const Alerts = () => {
       ];
 
       technician = {
+        id: manuallySelected.id,
         name: `${manuallySelected.first_name} ${manuallySelected.last_name}`,
         role: manuallySelected.specialization,
         initials: `${manuallySelected.first_name[0]}${manuallySelected.last_name[0]}`,
         color: aiRecommendation.color,
-        reason: 'Manually selected',
+        reason: 'Selected expert',
         allTechnicians: reorderedTechnicians
       };
     }
@@ -397,19 +548,9 @@ const Alerts = () => {
     <div className="relative min-h-full pb-10 animate-fade-in font-sans">
 
       {/* --- Header --- */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
-        </div>
-        <button
-          onClick={simulateAIAlert}
-          disabled={simulating}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-bold rounded-lg shadow-lg shadow-blue-500/30 transition-all active:scale-95 flex items-center gap-2"
-        >
-          <Zap size={18} className={simulating ? 'animate-pulse' : ''} />
-          {simulating ? 'Analyzing...' : 'Simulate AI Alert'}
-        </button>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
+        <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
       </div>
 
       {/* --- Alert Details Card (Centered) --- */}
@@ -419,10 +560,19 @@ const Alerts = () => {
 
             {/* Card Header */}
             <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5">
-              <div>
+              <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-slate-500">
                   Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span>
                 </p>
+                
+                {/* Close Alert Button */}
+                <button
+                  onClick={() => setShowFeedbackModal(true)}
+                  className="px-4 py-2 text-sm font-semibold text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-300 dark:hover:bg-green-900/50 rounded-lg transition-colors flex items-center gap-2"
+                >
+                  <CheckCircle2 size={16} />
+                  Close Alert
+                </button>
               </div>
             </div>
 
@@ -446,9 +596,24 @@ const Alerts = () => {
                   </div>
 
                   <div>
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sensor Trend (1h)</h3>
-                    <div className="h-40 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
-                      <Line data={sparklineData} options={sparklineOptions} />
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                        {isTemperatureAlert && !isVibrationAlert ? '🌡️ Temperature History' : 
+                         isVibrationAlert && !isTemperatureAlert ? '📊 Vibration History' : 
+                         '📈 Sensor History'}
+                      </h3>
+                      <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded">
+                        {sensorHistory.length} readings
+                      </span>
+                    </div>
+                    <div className="h-48 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
+                      {sensorHistory.length > 0 ? (
+                        <Line data={sparklineData} options={sparklineOptions} />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-slate-400 text-xs">
+                          Loading sensor data...
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -523,22 +688,20 @@ const Alerts = () => {
                 className="flex items-center justify-between mb-6 cursor-pointer group hover:bg-white/50 dark:hover:bg-slate-800/50 p-3 -m-3 rounded-lg transition-colors"
               >
                 <div className="flex items-center gap-3">
-                  <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg shadow-sm border-2 border-white dark:border-slate-700 ${technician.color}`}>
+                  <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg shadow-lg border-2 border-white dark:border-slate-700 ${technician.color}`}>
                     {technician.initials}
                   </div>
                   <div>
                     <p className="text-xs text-slate-400 uppercase font-bold mb-0.5">
-                      {selectedTechnicianId ? 'Selected Technician' : 'Recommended Technician'}
+                      Assigned Technician
                     </p>
                     <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       {technician.name}
-                      {!selectedTechnicianId && <CheckCircle2 size={14} className="text-blue-500" />}
-                      {selectedTechnicianId && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-500 text-white rounded uppercase">
-                          Manual
-                        </span>
-                      )}
+                      <CheckCircle2 size={14} className="text-blue-500" />
                     </h3>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {technician.role} Specialist
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -556,17 +719,13 @@ const Alerts = () => {
               {showTechnicianList && technician.allTechnicians && technician.allTechnicians.length > 1 && (
                 <div className="mb-6 animate-fade-in">
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                      Other {technician.role} Technicians ({technician.allTechnicians.length - 1})
+                    <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                      <span>All {technician.role} Specialists</span>
+                      <span className="text-[10px] font-normal bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                        {technician.allTechnicians.length} available
+                      </span>
                     </h4>
-                    {selectedTechnicianId && (
-                      <button
-                        onClick={() => setSelectedTechnicianId(null)}
-                        className="text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
-                      >
-                        Reset to AI Pick
-                      </button>
-                    )}
+
                   </div>
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {technician.allTechnicians.slice(1).map((tech) => {
@@ -595,21 +754,9 @@ const Alerts = () => {
                               {initials}
                             </div>
                             <div>
-                              <div className="flex items-center gap-2">
-                                <p className="font-bold text-sm text-slate-900 dark:text-white">
-                                  {tech.first_name} {tech.last_name}
-                                </p>
-                                {isSelected && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-500 text-white rounded uppercase">
-                                    Selected
-                                  </span>
-                                )}
-                                {!isSelected && isAiRecommendation && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-500 text-white rounded uppercase">
-                                    AI Pick
-                                  </span>
-                                )}
-                              </div>
+                              <p className="font-bold text-sm text-slate-900 dark:text-white">
+                                {tech.first_name} {tech.last_name}
+                              </p>
                               <p className="text-xs text-slate-500 dark:text-slate-400">{tech.phone_number}</p>
                             </div>
                           </div>
@@ -653,23 +800,14 @@ const Alerts = () => {
 
                     console.log('Formatted phone number:', phoneNumber);
 
-                    // Create detailed message with alert information
-                    const message = `🚨 *URGENT ALERT - Immediate Attention Required*
+                    // Create simple urgent message
+                    const message = `URGENT
 
-*Asset:* ${selectedAlert.assetId}
-*Severity:* ${selectedAlert.severity}
+${selectedAlert.assetId} needs immediate attention.
 
-📊 *Current Readings:*
-• Temperature: ${selectedAlert.temp}°C ${selectedAlert.temp > 90 ? '⚠️ CRITICAL' : ''}
-• Vibration: ${selectedAlert.vibration} ${selectedAlert.vibration > 8 ? '⚠️ CRITICAL' : ''}
+Ventilator Area - Section C-07
 
-⏰ *Detected:* ${selectedAlert.timestamp}
-
-*Issue:* ${getIssueLabel(selectedAlert.severity, selectedAlert.temp, selectedAlert.vibration)}
-
-We need your expertise to resolve this issue as soon as possible. Please confirm your availability and estimated arrival time.
-
-Thank you!`;
+Please come as soon as possible.`;
 
                     // Create WhatsApp link
                     const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
@@ -722,16 +860,268 @@ Thank you!`;
 
           </div>
         ) : (
-          // Placeholder when no alert is available
-          <div className="h-full min-h-[400px] bg-slate-50 dark:bg-white/5 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex flex-col items-center justify-center text-center p-8">
-            <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4 text-slate-400">
-              <LayoutDashboard size={32} />
+          // All Clear - Motivational State
+          <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50 via-blue-50 to-purple-50 dark:from-emerald-950/20 dark:via-blue-950/20 dark:to-purple-950/20 rounded-xl border-2 border-emerald-200 dark:border-emerald-800/30 shadow-xl">
+            {/* Animated background elements */}
+            <div className="absolute inset-0 overflow-hidden">
+              <div className="absolute top-10 left-10 w-32 h-32 bg-emerald-200/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse"></div>
+              <div className="absolute bottom-10 right-10 w-40 h-40 bg-blue-200/30 dark:bg-blue-500/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
+              <div className="absolute top-1/2 left-1/2 w-36 h-36 bg-purple-200/30 dark:bg-purple-500/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }}></div>
             </div>
-            <h3 className="text-lg font-bold text-slate-700 dark:text-slate-300">No Alert Available</h3>
-            <p className="text-slate-400 max-w-xs mt-2">There is currently no alert from the ventilator.</p>
+
+            <div className="relative z-10 flex flex-col items-center justify-center text-center p-12 min-h-[500px]">
+              {/* Success Badge */}
+              <div className="relative mb-6">
+                <div className="absolute inset-0 bg-emerald-400/20 dark:bg-emerald-500/20 rounded-full blur-2xl animate-pulse"></div>
+                <div className="relative w-24 h-24 bg-gradient-to-br from-emerald-400 to-green-500 rounded-full flex items-center justify-center shadow-2xl transform hover:scale-110 transition-transform duration-300">
+                  <CheckCircle2 size={48} className="text-white" strokeWidth={2.5} />
+                </div>
+                <div className="absolute -top-2 -right-2 w-8 h-8 bg-yellow-400 rounded-full flex items-center justify-center shadow-lg animate-bounce">
+                  <Sparkles size={16} className="text-yellow-900" />
+                </div>
+              </div>
+
+              {/* Main Message */}
+              <h2 className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 via-blue-600 to-purple-600 dark:from-emerald-400 dark:via-blue-400 dark:to-purple-400 mb-3">
+                All Clear!
+              </h2>
+              <p className="text-xl font-bold text-slate-700 dark:text-slate-200 mb-2">
+                Outstanding Work!
+              </p>
+              <p className="text-slate-600 dark:text-slate-400 max-w-md mb-8 leading-relaxed">
+                No active alerts detected. Your ventilation system is running smoothly. 
+                Great job keeping everything under control!
+              </p>
+
+              {/* Stats Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-2xl mb-8">
+                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-emerald-200 dark:border-emerald-800/30 shadow-lg hover:shadow-xl transition-shadow">
+                  <div className="flex items-center justify-center mb-3">
+                    <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center">
+                      <Shield size={24} className="text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                  </div>
+                  <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mb-1">100%</p>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">System Health</p>
+                </div>
+
+                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-blue-200 dark:border-blue-800/30 shadow-lg hover:shadow-xl transition-shadow">
+                  <div className="flex items-center justify-center mb-3">
+                    <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
+                      <TrendingDown size={24} className="text-blue-600 dark:text-blue-400" />
+                    </div>
+                  </div>
+                  <p className="text-2xl font-black text-blue-600 dark:text-blue-400 mb-1">0</p>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Active Issues</p>
+                </div>
+
+                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-purple-200 dark:border-purple-800/30 shadow-lg hover:shadow-xl transition-shadow">
+                  <div className="flex items-center justify-center mb-3">
+                    <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-full flex items-center justify-center">
+                      <Award size={24} className="text-purple-600 dark:text-purple-400" />
+                    </div>
+                  </div>
+                  <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mb-1">{data.length}</p>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Resolved Today</p>
+                </div>
+              </div>
+
+              {/* Motivational Message */}
+              <div className="bg-gradient-to-r from-emerald-100 to-blue-100 dark:from-emerald-900/20 dark:to-blue-900/20 rounded-xl p-6 border border-emerald-300 dark:border-emerald-700/30 max-w-lg">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300 leading-relaxed">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-black">Pro Tip:</span> Your proactive maintenance is preventing downtime and saving resources. 
+                  The AI system is continuously monitoring for any anomalies.
+                </p>
+              </div>
+
+              {/* Action Button */}
+              <button
+                onClick={async () => {
+                  setSimulating(true);
+                  try {
+                    const result = await predictStatus({
+                      current_intensity: Math.random() * 10 + 5,
+                      temperature_motor: Math.random() * 30 + 80,
+                      vibration_motor: Math.random() * 5 + 8,
+                      temperature_opposite: Math.random() * 20 + 70,
+                      vibration_opposite: Math.random() * 3 + 4,
+                      opening_flaps: Math.random() * 50 + 50
+                    });
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    const alertsData = await getAlerts();
+                    const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
+                      id: alert.id?.toString() || 'N/A',
+                      assetId: alert.asset_id,
+                      timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
+                      exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+                      actualTimestamp: alert.timestamp,
+                      temp: alert.temperature,
+                      vibration: alert.vibration,
+                      severity: alert.severity,
+                      typeDetail: alert.type_detail,
+                      aiDiagnosis: alert.ai_diagnosis,
+                      technicianName: alert.technician_name,
+                      technicianRole: alert.technician_role,
+                    }));
+                    setData(transformedAlerts);
+                    if (transformedAlerts.length > 0) {
+                      setSelectedAlert(transformedAlerts[0]);
+                    }
+                  } catch (error) {
+                    console.error('Simulation failed:', error);
+                  } finally {
+                    setSimulating(false);
+                  }
+                }}
+                className="mt-6 px-6 py-3 bg-gradient-to-r from-emerald-500 to-blue-500 hover:from-emerald-600 hover:to-blue-600 text-white font-bold rounded-lg shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200 flex items-center gap-2"
+              >
+                <Zap size={18} className={simulating ? 'animate-pulse' : ''} />
+                {simulating ? 'Running Test...' : 'Test Alert System'}
+              </button>
+            </div>
           </div>
         )}
       </div>
+
+      {/* Feedback Modal - Shown when closing alert */}
+      {showFeedbackModal && selectedAlert && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full animate-fade-in">
+            <div className="p-6 border-b border-slate-100 dark:border-slate-700">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Close Alert & Feedback</h3>
+              <p className="text-sm text-slate-500 mt-1">Before closing alert {selectedAlert.assetId}, please provide feedback</p>
+            </div>
+            
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  Was the AI diagnosis helpful?
+                </label>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setFeedbackRating('helpful')}
+                    className={`flex-1 py-3 px-4 rounded-lg border-2 transition-all flex items-center justify-center gap-2 font-semibold ${
+                      feedbackRating === 'helpful'
+                        ? 'bg-green-50 border-green-500 text-green-700 dark:bg-green-900/30 dark:border-green-500 dark:text-green-300'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    <ThumbsUp size={18} />
+                    Good
+                  </button>
+                  <button
+                    onClick={() => setFeedbackRating('not-helpful')}
+                    className={`flex-1 py-3 px-4 rounded-lg border-2 transition-all flex items-center justify-center gap-2 font-semibold ${
+                      feedbackRating === 'not-helpful'
+                        ? 'bg-red-50 border-red-500 text-red-700 dark:bg-red-900/30 dark:border-red-500 dark:text-red-300'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    <ThumbsDown size={18} />
+                    Not Good
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  Additional Comments (Optional)
+                </label>
+                <textarea
+                  value={feedbackComment}
+                  onChange={(e) => setFeedbackComment(e.target.value)}
+                  placeholder="Share your thoughts on the AI diagnosis, technician recommendation, or sensor data..."
+                  rows={4}
+                  className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="p-6 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-700 flex gap-3">
+              <button
+                onClick={() => {
+                  setShowFeedbackModal(false);
+                  setFeedbackComment('');
+                  setFeedbackRating(null);
+                }}
+                className="flex-1 py-2.5 px-4 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  if (!feedbackRating) {
+                    setToast({ message: 'Please select Good or Not Good before closing the alert.', type: 'error' });
+                    return;
+                  }
+                  
+                  try {
+                    // Log feedback
+                    console.log('Feedback submitted:', {
+                      alertId: selectedAlert.id,
+                      rating: feedbackRating,
+                      comment: feedbackComment,
+                      aiDiagnosis: selectedAlert.aiDiagnosis,
+                    });
+                    
+                    // Close the alert
+                    if (selectedAlert.id) {
+                      await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
+                    }
+                    
+                    // Refresh alerts list
+                    const alertsData = await getAlerts();
+                    const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
+                      id: alert.id?.toString() || 'N/A',
+                      assetId: alert.asset_id,
+                      timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
+                      exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+                      actualTimestamp: alert.timestamp,
+                      temp: alert.temperature,
+                      vibration: alert.vibration,
+                      severity: alert.severity,
+                      typeDetail: alert.type_detail,
+                      aiDiagnosis: alert.ai_diagnosis,
+                      technicianName: alert.technician_name,
+                      technicianRole: alert.technician_role,
+                    }));
+                    setData(transformedAlerts);
+                    
+                    // Close modal and reset
+                    setShowFeedbackModal(false);
+                    setFeedbackComment('');
+                    setFeedbackRating(null);
+                    setSelectedAlert(null);
+                    setFeedbackGiven(true);
+                    
+                    setToast({ message: 'Alert closed successfully. Thank you for your feedback!', type: 'success' });
+                  } catch (error) {
+                    console.error('Error closing alert:', error);
+                    setToast({ message: 'Failed to close alert. Please try again.', type: 'error' });
+                  }
+                }}
+                disabled={!feedbackRating}
+                className={`flex-1 py-2.5 px-4 text-sm font-semibold rounded-lg transition-colors ${
+                  feedbackRating
+                    ? 'bg-green-600 hover:bg-green-700 text-white'
+                    : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                Close Alert
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   );
 };
