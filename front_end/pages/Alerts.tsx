@@ -60,7 +60,7 @@ const getIssueLabel = (severity: Severity, temp: number, vib: number) => {
 };
 
 // --- SMART DISPATCH LOGIC ---
-const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[]) => {
+const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[], roleOverride?: string | null) => {
   const availableTechs = technicians.filter(t => t.available);
 
   let match: Technician | undefined;
@@ -68,31 +68,43 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
   let color = 'bg-blue-100 text-blue-700';
   let targetSpecialization: string | null = null;
 
-  // PRIORITY 1: Use AI-assigned technician if available
-  if (alert.technicianName && alert.technicianName !== 'Non assigné') {
-    match = technicians.find(t => 
+  // PRIORITY 0: Use role override if specified (user selected a different role)
+  if (roleOverride) {
+    targetSpecialization = roleOverride;
+    match = availableTechs.find(t => t.specialization === roleOverride);
+    if (!match) {
+      // If no available tech, get first one regardless of availability
+      match = technicians.find(t => t.specialization === roleOverride);
+    }
+    reason = `${roleOverride} specialist`;
+    color = 'bg-amber-100 text-amber-700';
+  }
+
+  // PRIORITY 1: Use AI-assigned technician if available (only if no role override)
+  if (!roleOverride && alert.technicianName && alert.technicianName !== 'Non assigné') {
+    match = technicians.find(t =>
       `${t.first_name} ${t.last_name}` === alert.technicianName
     );
-    
+
     if (match) {
       targetSpecialization = match.specialization;
-      reason = 'Selected expert';
+      reason = 'Other technicians';
       color = 'bg-gradient-to-r from-blue-500 to-purple-500 text-white';
     }
   }
 
-  // PRIORITY 2: Use AI-assigned role if technician not found but role exists
-  if (!match && alert.technicianRole) {
+  // PRIORITY 2: Use AI-assigned role if technician not found but role exists (only if no role override)
+  if (!match && !roleOverride && alert.technicianRole) {
     targetSpecialization = alert.technicianRole;
     match = availableTechs.find(t => t.specialization === alert.technicianRole);
     reason = `Recommended ${alert.technicianRole} specialist`;
     color = 'bg-blue-100 text-blue-700';
   }
 
-  // PRIORITY 3: Fallback to frontend logic based on alert type
-  if (!match && alert.typeDetail) {
+  // PRIORITY 3: Fallback to frontend logic based on alert type (only if no role override)
+  if (!match && !roleOverride && alert.typeDetail) {
     const type = alert.typeDetail.toUpperCase();
-    
+
     if (type.includes('SURCHAUFFE') || type.includes('ELECTRIQUE')) {
       targetSpecialization = 'ELECTRIQUE';
       match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
@@ -108,8 +120,8 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
     }
   }
 
-  // PRIORITY 4: Legacy logic based on sensor values
-  if (!match) {
+  // PRIORITY 4: Legacy logic based on sensor values (only if no role override)
+  if (!match && !roleOverride) {
     if (alert.temp > 90) {
       match = availableTechs.find(t => t.specialization === 'ELECTRIQUE' || t.specialization === 'AUTOMATISME');
       targetSpecialization = match?.specialization || 'ELECTRIQUE';
@@ -123,11 +135,16 @@ const getTechnicianRecommendation = (alert: AlertLog, technicians: Technician[])
     }
   }
 
-  // PRIORITY 5: Default fallback to supervisor
-  if (!match) {
+  // PRIORITY 5: Default fallback to supervisor (only if no role override and still no match)
+  if (!match && !roleOverride) {
     match = availableTechs.find(t => t.specialization === 'SUPERVISEUR') || availableTechs[0];
     targetSpecialization = match?.specialization || 'SUPERVISEUR';
     reason = 'General maintenance supervisor';
+  }
+
+  // If still no match (could happen with role override), use the override specialization
+  if (!match && roleOverride) {
+    targetSpecialization = roleOverride;
   }
 
   if (!match) {
@@ -200,6 +217,8 @@ const Alerts = () => {
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackRating, setFeedbackRating] = useState<'helpful' | 'not-helpful' | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [selectedRole, setSelectedRole] = useState<string | null>(null); // For role filter
+  const [showRoleDropdown, setShowRoleDropdown] = useState(false); // Show role selection dropdown
 
   // Fetch alerts, technicians, and sensor data from backend
   useEffect(() => {
@@ -208,7 +227,7 @@ const Alerts = () => {
         const [alertsData, techniciansData, sensorData] = await Promise.all([
           getAlerts(),
           getTechnicians(),
-          getSensorData(30) // Get last 30 sensor readings for chart
+          getSensorData(60) // Get last 60 sensor readings for chart (1 hour of data)
         ]);
 
         // Transform API data to component format
@@ -393,20 +412,59 @@ const Alerts = () => {
     }
   }, [selectedAlert]);
 
+  // Real-time sensor data polling - updates every 5 seconds when alert is selected
+  useEffect(() => {
+    if (!selectedAlert) return;
+
+    const fetchRealtimeSensorData = async () => {
+      try {
+        const sensorData = await getSensorData(100); // Fetch more data to ensure we have enough history
+        setSensorHistory(sensorData);
+      } catch (error) {
+        console.error('Failed to fetch real-time sensor data:', error);
+      }
+    };
+
+    // Initial fetch
+    fetchRealtimeSensorData();
+
+    // Set up polling interval (every 5 seconds)
+    const interval = setInterval(fetchRealtimeSensorData, 5000);
+
+    // Cleanup interval on unmount or when alert changes
+    return () => clearInterval(interval);
+  }, [selectedAlert]);
+
   // Chart Config (Sparkline) - Using REAL sensor data
   // Determine which sensor data to show based on alert type
-  const isTemperatureAlert = selectedAlert?.typeDetail?.includes('SURCHAUFFE') || 
-                              (selectedAlert?.temp && selectedAlert.temp > 80);
-  const isVibrationAlert = selectedAlert?.typeDetail?.includes('VIBRATION') || 
-                           (selectedAlert?.vibration && selectedAlert.vibration > 6);
-  
+  const isTemperatureAlert = selectedAlert?.typeDetail?.includes('SURCHAUFFE') ||
+    (selectedAlert?.temp && selectedAlert.temp > 80);
+  const isVibrationAlert = selectedAlert?.typeDetail?.includes('VIBRATION') ||
+    (selectedAlert?.vibration && selectedAlert.vibration > 6);
+
+  // Filter sensor data to show 1 hour before alert and all data after (real-time)
+  let filteredSensorData = sensorHistory;
+  if (selectedAlert?.actualTimestamp) {
+    const alertTime = new Date(selectedAlert.actualTimestamp).getTime();
+    const oneHourBefore = alertTime - (60 * 60 * 1000); // 1 hour in milliseconds
+
+    filteredSensorData = sensorHistory.filter(sensor => {
+      const sensorTime = new Date(sensor.timestamp).getTime();
+      // Keep all data from 1 hour before the alert onwards (including future real-time data)
+      return sensorTime >= oneHourBefore;
+    }).reverse(); // Reverse to show oldest first (left to right on chart)
+  } else {
+    // If no alert timestamp, just show the most recent data
+    filteredSensorData = sensorHistory.slice(0, 60).reverse();
+  }
+
   // Build datasets based on alert type
   const datasets = [];
-  
+
   if (isTemperatureAlert) {
     datasets.push({
       label: 'Temperature Motor (°C)',
-      data: sensorHistory.slice(0, 20).reverse().map(s => s.temperature_motor || 0),
+      data: filteredSensorData.map(s => s.temperature_motor || 0),
       borderColor: '#ef5350',
       backgroundColor: 'rgba(239, 83, 80, 0.1)',
       borderWidth: 2.5,
@@ -416,11 +474,11 @@ const Alerts = () => {
       fill: true,
     });
   }
-  
+
   if (isVibrationAlert) {
     datasets.push({
       label: 'Vibration Motor (mm/s)',
-      data: sensorHistory.slice(0, 20).reverse().map(s => s.vibration_motor || 0),
+      data: filteredSensorData.map(s => s.vibration_motor || 0),
       borderColor: '#8b5cf6',
       backgroundColor: 'rgba(139, 92, 246, 0.1)',
       borderWidth: 2.5,
@@ -430,12 +488,12 @@ const Alerts = () => {
       fill: true,
     });
   }
-  
+
   // If neither condition met, show temperature by default
   if (datasets.length === 0) {
     datasets.push({
       label: 'Temperature Motor (°C)',
-      data: sensorHistory.slice(0, 20).reverse().map(s => s.temperature_motor || 0),
+      data: filteredSensorData.map(s => s.temperature_motor || 0),
       borderColor: '#FDB913',
       backgroundColor: 'rgba(253, 185, 19, 0.1)',
       borderWidth: 2.5,
@@ -447,7 +505,7 @@ const Alerts = () => {
   }
 
   const sparklineData: ChartData<'line'> = {
-    labels: sensorHistory.slice(0, 20).reverse().map((s, i) => {
+    labels: filteredSensorData.map((s, i) => {
       const date = new Date(s.timestamp);
       return `${date.getHours()}:${date.getMinutes().toString().padStart(2, '0')}`;
     }),
@@ -458,7 +516,7 @@ const Alerts = () => {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: { 
+      legend: {
         display: true,
         position: 'top',
         labels: {
@@ -468,7 +526,7 @@ const Alerts = () => {
           boxWidth: 6
         }
       },
-      tooltip: { 
+      tooltip: {
         enabled: true,
         callbacks: {
           label: (context) => {
@@ -519,7 +577,7 @@ const Alerts = () => {
   };
 
   // Get AI recommendation (now handles backend AI assignment automatically)
-  let aiRecommendation = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians) : null;
+  let aiRecommendation = selectedAlert ? getTechnicianRecommendation(selectedAlert, technicians, selectedRole) : null;
 
   // If user manually selected a technician, use that one; otherwise use AI recommendation
   let technician = aiRecommendation;
@@ -547,11 +605,13 @@ const Alerts = () => {
   return (
     <div className="relative min-h-full pb-10 animate-fade-in font-sans">
 
-      {/* --- Header --- */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
-      </div>
+      {/* --- Header --- Only show when there are alerts */}
+      {selectedAlert && (
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Alert Console</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
+        </div>
+      )}
 
       {/* --- Alert Details Card (Centered) --- */}
       <div className="max-w-5xl mx-auto">
@@ -560,20 +620,9 @@ const Alerts = () => {
 
             {/* Card Header */}
             <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5">
-              <div className="flex items-center justify-between mb-4">
-                <p className="text-sm text-slate-500">
-                  Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span>
-                </p>
-                
-                {/* Close Alert Button */}
-                <button
-                  onClick={() => setShowFeedbackModal(true)}
-                  className="px-4 py-2 text-sm font-semibold text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-300 dark:hover:bg-green-900/50 rounded-lg transition-colors flex items-center gap-2"
-                >
-                  <CheckCircle2 size={16} />
-                  Close Alert
-                </button>
-              </div>
+              <p className="text-sm text-slate-500">
+                Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span>
+              </p>
             </div>
 
             {/* Card Body */}
@@ -596,16 +645,11 @@ const Alerts = () => {
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                        {isTemperatureAlert && !isVibrationAlert ? '🌡️ Temperature History' : 
-                         isVibrationAlert && !isTemperatureAlert ? '📊 Vibration History' : 
-                         '📈 Sensor History'}
-                      </h3>
-                      <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded">
-                        {sensorHistory.length} readings
-                      </span>
-                    </div>
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+                      {isTemperatureAlert && !isVibrationAlert ? '🌡️ Temperature History (Real-time)' :
+                        isVibrationAlert && !isTemperatureAlert ? '📊 Vibration History (Real-time)' :
+                          '📈 Sensor History (Real-time)'}
+                    </h3>
                     <div className="h-48 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
                       {sensorHistory.length > 0 ? (
                         <Line data={sparklineData} options={sparklineOptions} />
@@ -719,14 +763,62 @@ const Alerts = () => {
               {showTechnicianList && technician.allTechnicians && technician.allTechnicians.length > 1 && (
                 <div className="mb-6 animate-fade-in">
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                      <span>All {technician.role} Specialists</span>
+                    <div className="relative flex items-center gap-2">
+                      <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                        <span>All </span>
+                        {/* Clickable Role Selector */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowRoleDropdown(!showRoleDropdown);
+                          }}
+                          className={`px-2 py-1 rounded hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors font-bold flex items-center gap-1 ${selectedRole
+                              ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                              : 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                            }`}
+                        >
+                          {selectedRole || technician.role}
+                          <ChevronDown size={12} className={`transition-transform ${showRoleDropdown ? 'rotate-180' : ''}`} />
+                        </button>
+                        <span> Specialists</span>
+                      </h4>
                       <span className="text-[10px] font-normal bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
                         {technician.allTechnicians.length} available
                       </span>
-                    </h4>
 
+                      {/* Role Dropdown Menu */}
+                      {showRoleDropdown && (
+                        <div className="absolute top-full left-0 mt-2 z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl min-w-[200px] animate-fade-in">
+                          {['MECANIQUE', 'ELECTRIQUE', 'HYDRAULIQUE', 'AUTOMATISME', 'SUPERVISEUR'].map(role => {
+                            const techsInRole = technicians.filter(t => t.specialization === role);
+                            const availableCount = techsInRole.filter(t => t.available).length;
+
+                            return (
+                              <button
+                                key={role}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  // Toggle off if clicking current selected role, otherwise set new role
+                                  setSelectedRole(selectedRole === role ? null : role);
+                                  setShowRoleDropdown(false);
+                                  setSelectedTechnicianId(null); // Reset manual selection when changing role
+                                }}
+                                className={`w-full px-4 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center justify-between ${selectedRole === role ? 'bg-blue-50 dark:bg-blue-900/20 font-bold text-blue-700 dark:text-blue-300' : ''
+                                  }`}
+                              >
+                                <span className="text-slate-900 dark:text-white">{role}</span>
+                                <span className="text-xs text-slate-500">
+                                  {availableCount}/{techsInRole.length}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
+
+
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {technician.allTechnicians.slice(1).map((tech) => {
                       const initials = `${tech.first_name[0]}${tech.last_name[0]}`;
@@ -769,7 +861,7 @@ const Alerts = () => {
                             ) : (
                               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-400">
                                 <div className="w-2 h-2 rounded-full bg-slate-400"></div>
-                                Busy
+                                Unavailable
                               </span>
                             )}
                           </div>
@@ -830,299 +922,89 @@ Please come as soon as possible.`;
                 <Send size={18} /> Contact Technician via WhatsApp
               </button>
 
-              {/* Feedback Loop */}
-              <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700 flex flex-col items-center justify-center">
-                {!feedbackGiven ? (
-                  <div className="flex items-center gap-4">
-                    <span className="text-xs text-slate-400">Rate this diagnosis:</span>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setFeedbackGiven(true)}
-                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded transition-colors"
-                      >
-                        <ThumbsUp size={16} />
-                      </button>
-                      <button
-                        onClick={() => setFeedbackGiven(true)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
-                      >
-                        <ThumbsDown size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs font-bold text-slate-500 animate-fade-in flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-500" /> Feedback recorded.
-                  </p>
-                )}
+              {/* Close Alert Button - Moved to Bottom */}
+              <div className="flex justify-center mt-4">
+                <button
+                  onClick={async () => {
+                    try {
+                      // Close the alert directly without feedback
+                      if (selectedAlert?.id) {
+                        await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
+                      }
+
+                      // Refresh alerts list
+                      const alertsData = await getAlerts();
+                      const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
+                        id: alert.id?.toString() || 'N/A',
+                        assetId: alert.asset_id,
+                        timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
+                        exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+                        actualTimestamp: alert.timestamp,
+                        temp: alert.temperature,
+                        vibration: alert.vibration,
+                        severity: alert.severity,
+                        typeDetail: alert.type_detail,
+                        aiDiagnosis: alert.ai_diagnosis,
+                        technicianName: alert.technician_name,
+                        technicianRole: alert.technician_role,
+                      }));
+                      setData(transformedAlerts);
+
+                      // Clear selection
+                      setSelectedAlert(null);
+
+                      setToast({ message: 'Alert closed successfully!', type: 'success' });
+                    } catch (error) {
+                      console.error('Error closing alert:', error);
+                      setToast({ message: 'Failed to close alert. Please try again.', type: 'error' });
+                    }
+                  }}
+                  className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-md shadow-red-500/30 transition-all active:scale-95 flex items-center gap-2"
+                >
+                  <CheckCircle2 size={14} />
+                  Close Alert
+                </button>
               </div>
             </div>
 
           </div>
         ) : (
-          // All Clear - Motivational State
-          <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50 via-blue-50 to-purple-50 dark:from-emerald-950/20 dark:via-blue-950/20 dark:to-purple-950/20 rounded-xl border-2 border-emerald-200 dark:border-emerald-800/30 shadow-xl">
-            {/* Animated background elements */}
-            <div className="absolute inset-0 overflow-hidden">
-              <div className="absolute top-10 left-10 w-32 h-32 bg-emerald-200/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse"></div>
-              <div className="absolute bottom-10 right-10 w-40 h-40 bg-blue-200/30 dark:bg-blue-500/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
-              <div className="absolute top-1/2 left-1/2 w-36 h-36 bg-purple-200/30 dark:bg-purple-500/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }}></div>
-            </div>
-
-            <div className="relative z-10 flex flex-col items-center justify-center text-center p-12 min-h-[500px]">
-              {/* Success Badge */}
-              <div className="relative mb-6">
-                <div className="absolute inset-0 bg-emerald-400/20 dark:bg-emerald-500/20 rounded-full blur-2xl animate-pulse"></div>
-                <div className="relative w-24 h-24 bg-gradient-to-br from-emerald-400 to-green-500 rounded-full flex items-center justify-center shadow-2xl transform hover:scale-110 transition-transform duration-300">
-                  <CheckCircle2 size={48} className="text-white" strokeWidth={2.5} />
-                </div>
-                <div className="absolute -top-2 -right-2 w-8 h-8 bg-yellow-400 rounded-full flex items-center justify-center shadow-lg animate-bounce">
-                  <Sparkles size={16} className="text-yellow-900" />
+          // All Clear - Simple Clean State
+          <div className="flex items-center justify-center min-h-[60vh]">
+            <div className="flex flex-col items-center justify-center text-center p-12">
+              {/* Success Icon - Simple Checkmark */}
+              <div className="mb-6">
+                <div className="w-20 h-20 bg-gradient-to-br from-emerald-400 to-green-500 rounded-full flex items-center justify-center shadow-lg">
+                  <CheckCircle2 size={40} className="text-white" strokeWidth={2.5} />
                 </div>
               </div>
 
               {/* Main Message */}
-              <h2 className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 via-blue-600 to-purple-600 dark:from-emerald-400 dark:via-blue-400 dark:to-purple-400 mb-3">
+              <h2 className="text-3xl font-black text-emerald-600 dark:text-emerald-400 mb-4">
                 All Clear!
               </h2>
-              <p className="text-xl font-bold text-slate-700 dark:text-slate-200 mb-2">
-                Outstanding Work!
-              </p>
-              <p className="text-slate-600 dark:text-slate-400 max-w-md mb-8 leading-relaxed">
-                No active alerts detected. Your ventilation system is running smoothly. 
+              <p className="text-slate-600 dark:text-slate-400 max-w-md leading-relaxed text-lg">
+                No active alerts detected. Your ventilation system is running smoothly.
                 Great job keeping everything under control!
               </p>
-
-              {/* Stats Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-2xl mb-8">
-                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-emerald-200 dark:border-emerald-800/30 shadow-lg hover:shadow-xl transition-shadow">
-                  <div className="flex items-center justify-center mb-3">
-                    <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center">
-                      <Shield size={24} className="text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                  </div>
-                  <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mb-1">100%</p>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">System Health</p>
-                </div>
-
-                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-blue-200 dark:border-blue-800/30 shadow-lg hover:shadow-xl transition-shadow">
-                  <div className="flex items-center justify-center mb-3">
-                    <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
-                      <TrendingDown size={24} className="text-blue-600 dark:text-blue-400" />
-                    </div>
-                  </div>
-                  <p className="text-2xl font-black text-blue-600 dark:text-blue-400 mb-1">0</p>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Active Issues</p>
-                </div>
-
-                <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-5 border border-purple-200 dark:border-purple-800/30 shadow-lg hover:shadow-xl transition-shadow">
-                  <div className="flex items-center justify-center mb-3">
-                    <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-full flex items-center justify-center">
-                      <Award size={24} className="text-purple-600 dark:text-purple-400" />
-                    </div>
-                  </div>
-                  <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mb-1">{data.length}</p>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Resolved Today</p>
-                </div>
-              </div>
-
-              {/* Motivational Message */}
-              <div className="bg-gradient-to-r from-emerald-100 to-blue-100 dark:from-emerald-900/20 dark:to-blue-900/20 rounded-xl p-6 border border-emerald-300 dark:border-emerald-700/30 max-w-lg">
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300 leading-relaxed">
-                  <span className="text-emerald-600 dark:text-emerald-400 font-black">Pro Tip:</span> Your proactive maintenance is preventing downtime and saving resources. 
-                  The AI system is continuously monitoring for any anomalies.
-                </p>
-              </div>
-
-              {/* Action Button */}
-              <button
-                onClick={async () => {
-                  setSimulating(true);
-                  try {
-                    const result = await predictStatus({
-                      current_intensity: Math.random() * 10 + 5,
-                      temperature_motor: Math.random() * 30 + 80,
-                      vibration_motor: Math.random() * 5 + 8,
-                      temperature_opposite: Math.random() * 20 + 70,
-                      vibration_opposite: Math.random() * 3 + 4,
-                      opening_flaps: Math.random() * 50 + 50
-                    });
-                    await new Promise(resolve => setTimeout(resolve, 1000));
-                    const alertsData = await getAlerts();
-                    const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
-                      id: alert.id?.toString() || 'N/A',
-                      assetId: alert.asset_id,
-                      timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
-                      exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
-                      actualTimestamp: alert.timestamp,
-                      temp: alert.temperature,
-                      vibration: alert.vibration,
-                      severity: alert.severity,
-                      typeDetail: alert.type_detail,
-                      aiDiagnosis: alert.ai_diagnosis,
-                      technicianName: alert.technician_name,
-                      technicianRole: alert.technician_role,
-                    }));
-                    setData(transformedAlerts);
-                    if (transformedAlerts.length > 0) {
-                      setSelectedAlert(transformedAlerts[0]);
-                    }
-                  } catch (error) {
-                    console.error('Simulation failed:', error);
-                  } finally {
-                    setSimulating(false);
-                  }
-                }}
-                className="mt-6 px-6 py-3 bg-gradient-to-r from-emerald-500 to-blue-500 hover:from-emerald-600 hover:to-blue-600 text-white font-bold rounded-lg shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200 flex items-center gap-2"
-              >
-                <Zap size={18} className={simulating ? 'animate-pulse' : ''} />
-                {simulating ? 'Running Test...' : 'Test Alert System'}
-              </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Feedback Modal - Shown when closing alert */}
-      {showFeedbackModal && selectedAlert && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full animate-fade-in">
-            <div className="p-6 border-b border-slate-100 dark:border-slate-700">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Close Alert & Feedback</h3>
-              <p className="text-sm text-slate-500 mt-1">Before closing alert {selectedAlert.assetId}, please provide feedback</p>
-            </div>
-            
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Was the AI diagnosis helpful?
-                </label>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setFeedbackRating('helpful')}
-                    className={`flex-1 py-3 px-4 rounded-lg border-2 transition-all flex items-center justify-center gap-2 font-semibold ${
-                      feedbackRating === 'helpful'
-                        ? 'bg-green-50 border-green-500 text-green-700 dark:bg-green-900/30 dark:border-green-500 dark:text-green-300'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
-                    }`}
-                  >
-                    <ThumbsUp size={18} />
-                    Good
-                  </button>
-                  <button
-                    onClick={() => setFeedbackRating('not-helpful')}
-                    className={`flex-1 py-3 px-4 rounded-lg border-2 transition-all flex items-center justify-center gap-2 font-semibold ${
-                      feedbackRating === 'not-helpful'
-                        ? 'bg-red-50 border-red-500 text-red-700 dark:bg-red-900/30 dark:border-red-500 dark:text-red-300'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
-                    }`}
-                  >
-                    <ThumbsDown size={18} />
-                    Not Good
-                  </button>
-                </div>
-              </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Additional Comments (Optional)
-                </label>
-                <textarea
-                  value={feedbackComment}
-                  onChange={(e) => setFeedbackComment(e.target.value)}
-                  placeholder="Share your thoughts on the AI diagnosis, technician recommendation, or sensor data..."
-                  rows={4}
-                  className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="p-6 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-700 flex gap-3">
-              <button
-                onClick={() => {
-                  setShowFeedbackModal(false);
-                  setFeedbackComment('');
-                  setFeedbackRating(null);
-                }}
-                className="flex-1 py-2.5 px-4 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 rounded-lg transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  if (!feedbackRating) {
-                    setToast({ message: 'Please select Good or Not Good before closing the alert.', type: 'error' });
-                    return;
-                  }
-                  
-                  try {
-                    // Log feedback
-                    console.log('Feedback submitted:', {
-                      alertId: selectedAlert.id,
-                      rating: feedbackRating,
-                      comment: feedbackComment,
-                      aiDiagnosis: selectedAlert.aiDiagnosis,
-                    });
-                    
-                    // Close the alert
-                    if (selectedAlert.id) {
-                      await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
-                    }
-                    
-                    // Refresh alerts list
-                    const alertsData = await getAlerts();
-                    const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
-                      id: alert.id?.toString() || 'N/A',
-                      assetId: alert.asset_id,
-                      timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
-                      exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
-                      actualTimestamp: alert.timestamp,
-                      temp: alert.temperature,
-                      vibration: alert.vibration,
-                      severity: alert.severity,
-                      typeDetail: alert.type_detail,
-                      aiDiagnosis: alert.ai_diagnosis,
-                      technicianName: alert.technician_name,
-                      technicianRole: alert.technician_role,
-                    }));
-                    setData(transformedAlerts);
-                    
-                    // Close modal and reset
-                    setShowFeedbackModal(false);
-                    setFeedbackComment('');
-                    setFeedbackRating(null);
-                    setSelectedAlert(null);
-                    setFeedbackGiven(true);
-                    
-                    setToast({ message: 'Alert closed successfully. Thank you for your feedback!', type: 'success' });
-                  } catch (error) {
-                    console.error('Error closing alert:', error);
-                    setToast({ message: 'Failed to close alert. Please try again.', type: 'error' });
-                  }
-                }}
-                disabled={!feedbackRating}
-                className={`flex-1 py-2.5 px-4 text-sm font-semibold rounded-lg transition-colors ${
-                  feedbackRating
-                    ? 'bg-green-600 hover:bg-green-700 text-white'
-                    : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-500 cursor-not-allowed'
-                }`}
-              >
-                Close Alert
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Toast Notification */}
-      {toast && (
-        <Toast
-          message={toast.message}
-          type={toast.type}
-          onClose={() => setToast(null)}
-        />
-      )}
-    </div>
+      {
+        toast && (
+          <Toast
+            message={toast.message}
+            type={toast.type}
+            onClose={() => setToast(null)}
+          />
+        )
+      }
+    </div >
   );
 };
 
