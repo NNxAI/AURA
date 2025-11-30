@@ -165,6 +165,21 @@ export async function getSensorData(limit: number = 50): Promise<SensorData[]> {
   return fetchAPI(`/sensors/?limit=${limit}`);
 }
 
+// Live Dashboard Data API
+export interface LiveDataPoint {
+  time: string;
+  temperature: number;
+  vibration: number;
+  amp: number;
+  confidence: number;
+  diagnosis: string;
+  status: string;
+}
+
+export async function getLiveData(): Promise<LiveDataPoint[]> {
+  return fetchAPI('/live-data/');
+}
+
 export default {
   predictStatus,
   getTechnicians,
@@ -176,4 +191,5 @@ export default {
   updateAlert,
   deleteAlert,
   getSensorData,
+  getLiveData,
 };
