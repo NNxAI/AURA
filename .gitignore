@@ -30,3 +30,4 @@ Thumbs.db
 # Add more patterns below as required
 ml_models/
 node_modules/
+celerybeat-schedule
