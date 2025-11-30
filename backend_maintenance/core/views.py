@@ -214,6 +214,8 @@ def prepare_features(input_data):
         'temperature_opposite', 'vibration_opposite', 'opening_flaps'
     ]
     
+    warnings = []  # Track warnings for frontend
+    
     # Récupération de l'historique
     history_qs = SensorData.objects.all().order_by('-timestamp')[:150]
     df = pd.DataFrame(list(history_qs.values(*base_cols)))
@@ -221,7 +223,9 @@ def prepare_features(input_data):
     # Gestion du cas "Base vide"
     if df.empty:
         df = pd.DataFrame([input_data], columns=base_cols) # On s'utilise soi-même comme historique
+        has_history = False
     else:
+        has_history = True
         df = df.iloc[::-1].reset_index(drop=True)
         current_row = pd.DataFrame([input_data])
         df = pd.concat([df, current_row], ignore_index=True)
@@ -229,12 +233,26 @@ def prepare_features(input_data):
     SHORT_WINDOW = 6
     LONG_WINDOW = 144
 
-    final_vector = {k: float(input_data[k] or 0) for k in base_cols}
+    # Validate input - use last known value if None
+    final_vector = {}
+    for k in base_cols:
+        value = input_data.get(k)
+        if value is None:
+            # Try to get last known value from history
+            if has_history and k in df.columns and len(df) > 1:
+                last_known = df[k].iloc[-2]  # -2 because we just added current row
+                warnings.append(f"Missing '{k}', using last known: {last_known}")
+                value = last_known
+            else:
+                warnings.append(f"Missing '{k}' with no history available")
+                return None, None, warnings
+        final_vector[k] = float(value)
+    
     drift_info = {}
 
     for col in ['vibration_motor', 'temperature_motor', 'current_intensity']:
         # Conversion forcée en numérique pour éviter les erreurs de type
-        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        series = pd.to_numeric(df[col], errors='coerce').fillna(method='ffill').fillna(method='bfill')
         
         rolling_short = series.rolling(window=SHORT_WINDOW, min_periods=1).mean()
         rolling_long = series.rolling(window=LONG_WINDOW, min_periods=1).mean()
@@ -251,13 +269,19 @@ def prepare_features(input_data):
     ordered_values = []
     # Construction du vecteur final selon l'ordre appris par l'IA
     for feature_name in model_features:
-        val = final_vector.get(feature_name, 0)
+        val = final_vector.get(feature_name)
         # --- PROTECTION ANTI-PLANTAGE ---
-        if pd.isna(val) or val is None or np.isinf(val):
-            val = 0.0
+        if val is None or pd.isna(val) or np.isinf(val):
+            # Try last known value from history
+            if has_history and feature_name in df.columns:
+                val = float(df[feature_name].iloc[-1])
+                warnings.append(f"Invalid '{feature_name}', using last known: {val}")
+            else:
+                warnings.append(f"Cannot compute '{feature_name}', no fallback available")
+                return None, None, warnings
         ordered_values.append(val)
 
-    return ordered_values, drift_info
+    return ordered_values, drift_info, warnings
 # ==========================================
 # 4. API PREDICTION
 # ==========================================
@@ -292,7 +316,15 @@ def predict_status_api(request):
                 forced_anomaly = "VIBRATION_EXCESSIVE"
             
             # --- 1. Feature Engineering ---
-            features_vector, drift_info = prepare_features(data)
+            features_vector, drift_info, warnings = prepare_features(data)
+            
+            # Check if feature engineering failed
+            if features_vector is None:
+                return Response({
+                    "status": "ERROR",
+                    "warnings": warnings,
+                    "error": "Missing sensor data - cannot process prediction"
+                }, status=400)
             
             # --- 2. Prédiction ML ---
             if forced_anomaly:
@@ -383,7 +415,8 @@ def predict_status_api(request):
                 "confidence": f"{confidence}%",
                 "alert": final_status != "NORMAL",
                 "ai_diagnosis": ai_text,
-                "technician_alert": assigned_tech
+                "technician_alert": assigned_tech,
+                "warnings": warnings if warnings else None
             })
 
         except Exception as e:
@@ -489,7 +522,15 @@ def predict_status_api(request):
                 return Response({"status": "OFFLINE", "confidence": "100%"})
 
             # --- 1. Feature Engineering ---
-            features_vector, drift_info = prepare_features(data)
+            features_vector, drift_info, warnings = prepare_features(data)
+            
+            # Check if feature engineering failed
+            if features_vector is None:
+                return Response({
+                    "status": "ERROR",
+                    "warnings": warnings,
+                    "error": "Missing sensor data - cannot process prediction"
+                }, status=400)
             
             # --- 2. Prédiction ML ---
             # ... (Garde ton code ML existant ici : Hard Rules + Model Predict) ...
@@ -524,7 +565,8 @@ def predict_status_api(request):
                 "type_detail": raw_label,
                 "confidence": f"{confidence}%",
                 "alert": final_status != "NORMAL",
-                "ai_diagnosis": ai_text
+                "ai_diagnosis": ai_text,
+                "warnings": warnings if warnings else None
             })
 
         except Exception as e:
