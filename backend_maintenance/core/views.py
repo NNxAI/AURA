@@ -288,148 +288,6 @@ def prepare_features(input_data):
 # ==========================================
 # 4. API PREDICTION
 # ==========================================
-@swagger_auto_schema(method='post', request_body=SensorDataInputSerializer)
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def predict_status_api(request):
-    if not model:
-        return Response({"error": "Modèle non chargé"}, status=503)
-
-    serializer = SensorDataInputSerializer(data=request.data)
-    if serializer.is_valid():
-        data = serializer.validated_data
-        
-        try:
-            # --- 0. OFF-LINE CHECK ---
-            if data['current_intensity'] < 1.0:
-                return Response({
-                    "status": "OFFLINE",
-                    "type_detail": "STOPPED",
-                    "confidence": "100.0%",
-                    "alert": False,
-                    "ai_diagnosis": "Machine à l'arrêt (Courant nul).",
-                    "technician_alert": None
-                })
-
-            # --- 0.5 HARD RULES ---
-            forced_anomaly = None
-            if data['temperature_motor'] > 90 or data['temperature_opposite'] > 90:
-                forced_anomaly = "SURCHAUFFE_CRITIQUE"
-            elif data['vibration_motor'] > 7.0 or data['vibration_opposite'] > 7.0:
-                forced_anomaly = "VIBRATION_EXCESSIVE"
-            
-            # --- 1. Feature Engineering ---
-            features_vector, drift_info, warnings = prepare_features(data)
-            
-            # Check if feature engineering failed completely
-            if features_vector is None or len(features_vector) == 0:
-                # Log the skip but don't crash - continue to next reading
-                print(f"⚠️ Skipping reading due to missing data: {warnings}")
-                return Response({
-                    "status": "SKIPPED",
-                    "warnings": warnings,
-                    "message": "Reading skipped - waiting for more data"
-                }, status=200)  # 200 so simulation continues
-            
-            # --- 2. Prédiction ML ---
-            if forced_anomaly:
-                final_status = "ANOMALY"
-                raw_label = forced_anomaly
-                confidence = 100.0 
-                ai_input_label = forced_anomaly
-            else:
-                features_scaled = scaler.transform(np.array([features_vector]))
-                pred_idx = model.predict(features_scaled)[0]
-                raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
-                
-                confidence = 100.0
-                if hasattr(model, "predict_proba"):
-                    confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
-
-                final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
-                ai_input_label = raw_label
-
-            # --- 3. IA Générative (Conseil) ---
-            ai_text = get_ai_advice(data, drift_info, confidence, final_status, ai_input_label)
-
-            # --- 4. SEMANTIC DISPATCH (NOUVEAU: Assignation par mots-clés) ---
-            assigned_tech = None
-            if final_status == "ANOMALY":
-                
-                # Analyse sémantique de la réponse de l'IA
-                diagnosis_text = ai_text.lower()
-                target_speciality = "MECANIQUE" # Défaut (MM)
-
-                # Mots clés pour dérouter vers d'autres spécialistes
-                keywords_elec = ['electrique', 'électrique', 'bobinage', 'tension', 'intensité', 'câble', 'disjoncteur', 'alimentation']
-                keywords_hydra = ['hydraulique', 'huile', 'fuite', 'pression', 'débit', 'graissage']
-                
-                if any(k in diagnosis_text for k in keywords_elec):
-                    target_speciality = "ELECTRIQUE"
-                elif any(k in diagnosis_text for k in keywords_hydra):
-                    target_speciality = "HYDRAULIQUE"
-                
-                # Si l'IA détecte une cause électrique, on cherche un électricien
-                # Sinon on garde le mécanicien (MM / MECANIQUE)
-                
-                # Note: Assurez-vous d'avoir des techniciens avec "ELECTRIQUE", "HYDRAULIQUE", "MECANIQUE" (ou "MM") dans la BDD
-                tech = MaintenancePersonnel.objects.filter(
-                    specialization__in=[target_speciality, "MM" if target_speciality == "MECANIQUE" else target_speciality],
-                    available=True
-                ).first()
-
-                try:
-                    short_reason = ai_text.split("Action Requise :")[1].split('\n')[0].strip()
-                except:
-                    short_reason = f"Vérification : {ai_input_label}"
-
-                if tech:
-                    assigned_tech = {
-                        "found": True,
-                        "name": f"{tech.first_name} {tech.last_name}",
-                        "phone": tech.phone_number,
-                        "message": f"AURA URGENT: {ai_input_label}. IA: {short_reason[:60]}..."
-                    }
-                else:
-                    assigned_tech = {
-                        "found": False,
-                        "name": "Non assigné",
-                        "message": f"Aucun technicien ({target_speciality}) disponible."
-                    }
-                
-                try:
-                    Alert.objects.create(
-                        asset_id="Ventilateur C-07",
-                        temperature=data['temperature_motor'],
-                        vibration=data['vibration_motor'],
-                        severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning',
-                        type_detail=raw_label,
-                        ai_diagnosis=ai_text,
-                        technician_name=assigned_tech["name"],
-                        technician_role=tech.specialization if tech else target_speciality
-                    )
-                    print(f"✅ Alert created: {raw_label} - Technician: {assigned_tech['name']}")
-                except Exception as e:
-                    print(f"⚠️ Failed to create alert: {e}")
-                    import traceback
-                    traceback.print_exc()
-
-            return Response({
-                "status": final_status,
-                "type_detail": raw_label,
-                "confidence": f"{confidence}%",
-                "alert": final_status != "NORMAL",
-                "ai_diagnosis": ai_text,
-                "technician_alert": assigned_tech,
-                "warnings": warnings if warnings else None
-            })
-
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return Response({"error": str(e)}, status=500)
-
-    return Response(serializer.errors, status=400)
 
 class FeedbackSerializer(serializers.Serializer):
     features = serializers.DictField(help_text="JSON capteurs : {'current_intensity': 10, ...}")
@@ -489,6 +347,9 @@ class SensorDataViewSet(viewsets.ModelViewSet):
 @api_view(['POST'])
 @permission_classes([AllowAny]) # <-- IMPORTANT: AllowAny pour faciliter le script de simulation
 def predict_status_api(request):
+    """
+    Version complète avec enregistrement live + toutes les fonctionnalités.
+    """
     if not model:
         return Response({"error": "Modèle non chargé"}, status=503)
 
@@ -514,7 +375,7 @@ def predict_status_api(request):
             if data['current_intensity'] < 1.0:
                 final_status = "OFFLINE"
                 confidence = 100.0
-                ai_text = "Machine à l'arrêt."
+                ai_text = "Machine à l'arrêt (Courant nul)."
                 # On sauvegarde quand même le log
                 PredictionLog.objects.create(
                     temperature=data['temperature_motor'],
@@ -524,7 +385,21 @@ def predict_status_api(request):
                     confidence=confidence,
                     ai_diagnosis=ai_text
                 )
-                return Response({"status": "OFFLINE", "confidence": "100%"})
+                return Response({
+                    "status": "OFFLINE",
+                    "type_detail": "STOPPED",
+                    "confidence": "100.0%",
+                    "alert": False,
+                    "ai_diagnosis": ai_text,
+                    "technician_alert": None
+                })
+
+            # --- 0.5 HARD RULES ---
+            forced_anomaly = None
+            if data['temperature_motor'] > 90 or data['temperature_opposite'] > 90:
+                forced_anomaly = "SURCHAUFFE_CRITIQUE"
+            elif data['vibration_motor'] > 7.0 or data['vibration_opposite'] > 7.0:
+                forced_anomaly = "VIBRATION_EXCESSIVE"
 
             # --- 1. Feature Engineering ---
             features_vector, drift_info, warnings = prepare_features(data)
@@ -533,6 +408,17 @@ def predict_status_api(request):
             if features_vector is None or len(features_vector) == 0:
                 # Log the skip but don't crash - continue to next reading
                 print(f"⚠️ Skipping reading due to missing data: {warnings}")
+                
+                # Log skipped entry to dashboard for visibility
+                PredictionLog.objects.create(
+                    temperature=data['temperature_motor'],
+                    vibration=data['vibration_motor'],
+                    amp=data['current_intensity'],
+                    status="SKIPPED",
+                    confidence=0.0,
+                    ai_diagnosis=f"Données manquantes: {', '.join(warnings)}"
+                )
+                
                 return Response({
                     "status": "SKIPPED",
                     "warnings": warnings,
@@ -540,20 +426,25 @@ def predict_status_api(request):
                 }, status=200)  # 200 so simulation continues
             
             # --- 2. Prédiction ML ---
-            # ... (Garde ton code ML existant ici : Hard Rules + Model Predict) ...
-            # Pour l'exemple, je simplifie l'appel existant :
-            features_scaled = scaler.transform(np.array([features_vector]))
-            pred_idx = model.predict(features_scaled)[0]
-            raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
-            
-            confidence = 99.9 # Simplifié pour l'exemple, garde ton calcul de proba
-            if hasattr(model, "predict_proba"):
-                confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
+            if forced_anomaly:
+                final_status = "ANOMALY"
+                raw_label = forced_anomaly
+                confidence = 100.0 
+                ai_input_label = forced_anomaly
+            else:
+                features_scaled = scaler.transform(np.array([features_vector]))
+                pred_idx = model.predict(features_scaled)[0]
+                raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+                
+                confidence = 100.0
+                if hasattr(model, "predict_proba"):
+                    confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
 
-            final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
+                final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
+                ai_input_label = raw_label
             
-            # --- 3. IA Générative ---
-            ai_text = get_ai_advice(data, drift_info, confidence, final_status, raw_label)
+            # --- 3. IA Générative (Conseil) ---
+            ai_text = get_ai_advice(data, drift_info, confidence, final_status, ai_input_label)
 
             # === 4. SAUVEGARDE DU LOG POUR LE DASHBOARD LIVE ===
             PredictionLog.objects.create(
@@ -565,7 +456,70 @@ def predict_status_api(request):
                 ai_diagnosis=ai_text
             )
 
-            # ... (Garde ta logique d'Alert et d'assignation technicien ici) ...
+            # --- 5. SEMANTIC DISPATCH (Assignation par mots-clés) ---
+            assigned_tech = None
+            if final_status == "ANOMALY":
+                
+                # Analyse sémantique de la réponse de l'IA
+                diagnosis_text = ai_text.lower()
+                target_speciality = "MECANIQUE" # Défaut (MM)
+
+                # Mots clés pour dérouter vers d'autres spécialistes
+                keywords_elec = ['electrique', 'électrique', 'bobinage', 'tension', 'intensité', 'câble', 'disjoncteur', 'alimentation']
+                keywords_hydra = ['hydraulique', 'huile', 'fuite', 'pression', 'débit', 'graissage']
+                
+                if any(k in diagnosis_text for k in keywords_elec):
+                    target_speciality = "ELECTRIQUE"
+                elif any(k in diagnosis_text for k in keywords_hydra):
+                    target_speciality = "HYDRAULIQUE"
+                
+                # Si l'IA détecte une cause électrique, on cherche un électricien
+                # Sinon on garde le mécanicien (MM / MECANIQUE)
+                
+                # Note: Assurez-vous d'avoir des techniciens avec "ELECTRIQUE", "HYDRAULIQUE", "MECANIQUE" (ou "MM") dans la BDD
+                tech = MaintenancePersonnel.objects.filter(
+                    specialization__in=[target_speciality, "MM" if target_speciality == "MECANIQUE" else target_speciality],
+                    available=True
+                ).first()
+
+                try:
+                    short_reason = ai_text.split("ACTION:")[1].split('\n')[0].strip()
+                except:
+                    try:
+                        short_reason = ai_text.split("Action Requise :")[1].split('\n')[0].strip()
+                    except:
+                        short_reason = f"Vérification : {ai_input_label}"
+
+                if tech:
+                    assigned_tech = {
+                        "found": True,
+                        "name": f"{tech.first_name} {tech.last_name}",
+                        "phone": tech.phone_number,
+                        "message": f"AURA URGENT: {ai_input_label}. IA: {short_reason[:60]}..."
+                    }
+                else:
+                    assigned_tech = {
+                        "found": False,
+                        "name": "Non assigné",
+                        "message": f"Aucun technicien ({target_speciality}) disponible."
+                    }
+                
+                try:
+                    Alert.objects.create(
+                        asset_id="Ventilateur C-07",
+                        temperature=data['temperature_motor'],
+                        vibration=data['vibration_motor'],
+                        severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning',
+                        type_detail=raw_label,
+                        ai_diagnosis=ai_text,
+                        technician_name=assigned_tech["name"],
+                        technician_role=tech.specialization if tech else target_speciality
+                    )
+                    print(f"✅ Alert created: {raw_label} - Technician: {assigned_tech['name']}")
+                except Exception as e:
+                    print(f"⚠️ Failed to create alert: {e}")
+                    import traceback
+                    traceback.print_exc()
 
             return Response({
                 "status": final_status,
@@ -573,6 +527,7 @@ def predict_status_api(request):
                 "confidence": f"{confidence}%",
                 "alert": final_status != "NORMAL",
                 "ai_diagnosis": ai_text,
+                "technician_alert": assigned_tech,
                 "warnings": warnings if warnings else None
             })
 
