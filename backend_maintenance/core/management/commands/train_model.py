@@ -40,29 +40,41 @@ class Command(BaseCommand):
         # ====================================================
         self.stdout.write('2. Calcul du "Drift" (Dérive)...')
         
+		# Court terme (ex: 1 heure si 1 point = 10min)
         SHORT_WINDOW = 6 
+		# Long terme (ex: 24 heures si 1 point = 10min)
         LONG_WINDOW = 144
         
         final_features = [] + base_cols
 
-        for col in ['vibration_motor', 'temperature_motor', 'current_intensity']:
+        for col in base_cols:
             # Conversion en numérique pour éviter les erreurs
-            series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+            series = pd.to_numeric(df[col], errors='coerce')
+            series = series.interpolate(method='linear').bfill()
             
+            # Moyenne Court Terme
             df[f'{col}_short'] = series.rolling(window=SHORT_WINDOW).mean()
+            # Moyenne Long Terme
             df[f'{col}_long'] = series.rolling(window=LONG_WINDOW).mean()
+            
+            # **LA MAGIE : Le Drift**
+            # C'est la différence entre maintenant et la moyenne de la journée.
+            # Si Drift > 0, ça chauffe/vibre plus que d'habitude.
             df[f'{col}_drift'] = df[f'{col}_short'] - df[f'{col}_long']
             
             final_features.append(f'{col}_drift')
             final_features.append(f'{col}_short')
 
+        # Nettoyage des NaN résultant des rolling
         df = df.dropna()
 
         # ====================================================
         # 3. ÉTIQUETAGE (FOCUS SUR MM UNIQUEMENT)
         # ====================================================
         df['status'] = 'NORMAL' 
-        failures = FailureEvent.objects.filter(failure_type__in=['MM', 'MECANIQUE'])
+        # ON NE PREND QUE LES PANNES MÉCANIQUES (MM)
+        # On ignore PROGRAMME, etc.
+        failures = FailureEvent.objects.filter(failure_type__in=['MM'])
         
         PREDICTION_WINDOW = pd.Timedelta(hours=24)
 
@@ -70,6 +82,7 @@ class Command(BaseCommand):
         for failure in failures:
             start = failure.start_time
             end = failure.end_time if failure.end_time else pd.Timestamp.now(tz=start.tzinfo)
+            # 24h avant -> Fin panne
             danger_start = start - PREDICTION_WINDOW
             danger_end = end
             mask_danger = (df['timestamp'] >= danger_start) & (df['timestamp'] <= danger_end)
@@ -86,7 +99,7 @@ class Command(BaseCommand):
         split_method = "CLASSIC" # Par défaut
 
         if last_failure:
-            cutoff_date = last_failure.start_time - pd.Timedelta(hours=24)
+            cutoff_date = last_failure.start_time - pd.Timedelta(days=7)
             
             # Vérification : Est-ce qu'on a des données après cette date ?
             test_data_check = df[df['timestamp'] >= cutoff_date]
@@ -96,8 +109,8 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS(f"🎯 Panne cible trouvée pour la démo : {last_failure.start_time}"))
                 
                 train_df = df[df['timestamp'] < cutoff_date]
-                end_sim = last_failure.end_time + pd.Timedelta(hours=6) if last_failure.end_time else last_failure.start_time + pd.Timedelta(hours=6)
-                test_df = df[(df['timestamp'] >= cutoff_date) & (df['timestamp'] <= end_sim)]
+                # Test set: 7 jours avant la panne jusqu'à la fin des données
+                test_df = df[df['timestamp'] >= cutoff_date]
             else:
                 self.stdout.write(self.style.WARNING("⚠️ Panne trouvée mais pas assez de données capteurs correspondantes."))
 
@@ -168,6 +181,7 @@ class Command(BaseCommand):
         joblib.dump(model, os.path.join(models_dir, 'model.pkl'))
         joblib.dump(scaler, os.path.join(models_dir, 'aura_scaler.pkl'))
         joblib.dump(le, os.path.join(models_dir, 'aura_label_encoder.pkl'))
+        # IMPORTANT: On sauvegarde la nouvelle liste de features
         joblib.dump(final_features, os.path.join(models_dir, 'aura_features_list.pkl'))
         
         self.stdout.write(self.style.SUCCESS('✅ TERMINÉ.'))
