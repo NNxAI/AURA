@@ -244,8 +244,10 @@ def prepare_features(input_data):
                 warnings.append(f"Missing '{k}', using last known: {last_known}")
                 value = last_known
             else:
-                warnings.append(f"Missing '{k}' with no history available")
-                return None, None, warnings
+                # No history available - skip this reading entirely
+                warnings.append(f"Missing '{k}' with no history - skipping to next reading")
+                # Return empty but valid response so simulation continues
+                return [], {}, warnings
         final_vector[k] = float(value)
     
     drift_info = {}
@@ -277,8 +279,9 @@ def prepare_features(input_data):
                 val = float(df[feature_name].iloc[-1])
                 warnings.append(f"Invalid '{feature_name}', using last known: {val}")
             else:
-                warnings.append(f"Cannot compute '{feature_name}', no fallback available")
-                return None, None, warnings
+                # Can't compute this feature - use 0 as last resort but warn
+                val = 0.0
+                warnings.append(f"Cannot compute '{feature_name}', defaulting to 0 (no history)")
         ordered_values.append(val)
 
     return ordered_values, drift_info, warnings
@@ -318,13 +321,15 @@ def predict_status_api(request):
             # --- 1. Feature Engineering ---
             features_vector, drift_info, warnings = prepare_features(data)
             
-            # Check if feature engineering failed
-            if features_vector is None:
+            # Check if feature engineering failed completely
+            if features_vector is None or len(features_vector) == 0:
+                # Log the skip but don't crash - continue to next reading
+                print(f"⚠️ Skipping reading due to missing data: {warnings}")
                 return Response({
-                    "status": "ERROR",
+                    "status": "SKIPPED",
                     "warnings": warnings,
-                    "error": "Missing sensor data - cannot process prediction"
-                }, status=400)
+                    "message": "Reading skipped - waiting for more data"
+                }, status=200)  # 200 so simulation continues
             
             # --- 2. Prédiction ML ---
             if forced_anomaly:
@@ -524,13 +529,15 @@ def predict_status_api(request):
             # --- 1. Feature Engineering ---
             features_vector, drift_info, warnings = prepare_features(data)
             
-            # Check if feature engineering failed
-            if features_vector is None:
+            # Check if feature engineering failed completely
+            if features_vector is None or len(features_vector) == 0:
+                # Log the skip but don't crash - continue to next reading
+                print(f"⚠️ Skipping reading due to missing data: {warnings}")
                 return Response({
-                    "status": "ERROR",
+                    "status": "SKIPPED",
                     "warnings": warnings,
-                    "error": "Missing sensor data - cannot process prediction"
-                }, status=400)
+                    "message": "Reading skipped - waiting for more data"
+                }, status=200)  # 200 so simulation continues
             
             # --- 2. Prédiction ML ---
             # ... (Garde ton code ML existant ici : Hard Rules + Model Predict) ...
