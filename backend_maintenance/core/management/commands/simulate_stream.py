@@ -1,72 +1,101 @@
 import time
 import requests
 import datetime
+import pandas as pd
 from django.core.management.base import BaseCommand
 from core.models import SensorData, FailureEvent
 
 class Command(BaseCommand):
-    help = 'Simule du [7 jours avant dernière panne] jusqu\'à [la fin des données]'
+    help = 'Simulation Pandas Intelligente (Trouve la bonne panne + Interpolation)'
 
     def add_arguments(self, parser):
-        parser.add_argument('--speed', type=float, default=1.0, help='Secondes entre chaque envoi')
+        parser.add_argument('--speed', type=float, default=0.2, help='Vitesse')
 
     def handle(self, *args, **options):
-        # URL interne Docker (utilise 'localhost' si hors docker)
-        API_URL = "http://web:8000/api/predict/"
+        # Utilise 'web' si tu lances depuis un conteneur docker vers un autre, sinon '127.0.0.1'
+        API_URL = "http://127.0.0.1:8000/api/predict/" 
         speed = options['speed']
 
-        self.stdout.write(self.style.SUCCESS(f"📡 Configuration de la plage de simulation..."))
+        self.stdout.write(self.style.SUCCESS(f"📡 Initialisation..."))
 
-        # 1. Trouver la dernière panne significative (MM de préférence, sinon la dernière tout court)
-        last_failure = FailureEvent.objects.filter(failure_type='MM').order_by('start_time').last()
+        # 1. D'abord, trouver la fin des données capteurs
+        last_data = SensorData.objects.all().order_by('timestamp').last()
+        if not last_data:
+            self.stdout.write(self.style.ERROR("❌ Aucune donnée capteur."))
+            return
+        data_end_date = last_data.timestamp
         
+        self.stdout.write(f"ℹ️ Fin des données capteurs : {data_end_date.date()}")
+
+        # 2. Chercher la dernière panne MM AVANT la fin des données
+        last_failure = FailureEvent.objects.filter(
+            failure_type__icontains='MM', 
+            start_time__lte=data_end_date
+        ).order_by('start_time').last()
+
+        # Si pas de MM, on cherche n'importe quelle panne
         if not last_failure:
-            self.stdout.write("⚠️ Pas de panne 'MM' trouvée, recherche de la dernière panne générique...")
-            last_failure = FailureEvent.objects.order_by('start_time').last()
+            last_failure = FailureEvent.objects.filter(
+                start_time__lte=data_end_date
+            ).order_by('start_time').last()
 
-        if not last_failure:
-            self.stdout.write(self.style.ERROR("❌ Aucune panne trouvée dans la base. Impossible de calculer le début."))
-            return
+        # 3. Définir le début et la fin
+        if last_failure:
+            self.stdout.write(f"🎯 Panne cible trouvée le : {last_failure.start_time.date()}")
+            start_date = last_failure.start_time - datetime.timedelta(days=7)
+        else:
+            self.stdout.write(self.style.WARNING("⚠️ Aucune panne dans cette période. Simulation des 7 derniers jours."))
+            start_date = data_end_date - datetime.timedelta(days=7)
 
-        # 2. Définir le DÉBUT : 7 jours avant le début de cette panne
-        simulation_start = last_failure.start_time - datetime.timedelta(days=7)
+        end_date = data_end_date
 
-        # 3. Définir la FIN : Le tout dernier point de données disponible en base
-        last_data_point = SensorData.objects.all().order_by('timestamp').last()
+        self.stdout.write(f"📅 Période simulée : {start_date.date()} -> {end_date.date()}")
+
+        # 4. Chargement PANDAS
+        cols = [
+            'timestamp', 
+            'current_intensity', 'temperature_motor', 'vibration_motor',
+            'temperature_opposite', 'vibration_opposite', 'opening_flaps'
+        ]
         
-        if not last_data_point:
-            self.stdout.write(self.style.ERROR("❌ Aucune donnée capteur trouvée."))
-            return
-            
-        simulation_end = last_data_point.timestamp
+        qs = SensorData.objects.filter(
+            timestamp__gte=start_date, 
+            timestamp__lte=end_date
+        ).values(*cols).order_by('timestamp')
 
-        # 4. Récupérer les données
-        self.stdout.write(f"📅 Début (Panne - 7j) : {simulation_start.strftime('%d/%m/%Y %H:%M')}")
-        self.stdout.write(f"📅 Fin (Fin du dataset) : {simulation_end.strftime('%d/%m/%Y %H:%M')}")
+        df = pd.DataFrame(list(qs))
 
-        dataset = SensorData.objects.filter(
-            timestamp__gte=simulation_start,
-            timestamp__lte=simulation_end
-        ).order_by('timestamp')
-
-        count = dataset.count()
-        if count == 0:
-            self.stdout.write(self.style.ERROR("❌ Pas de données trouvées dans cette période."))
+        if df.empty:
+            self.stdout.write(self.style.ERROR("❌ DataFrame vide (Pas de données dans l'intervalle)."))
             return
 
-        self.stdout.write(self.style.SUCCESS(f"✅ {count} points chargés. Démarrage de la lecture..."))
-        self.stdout.write("-" * 50)
+        # 5. INTERPOLATION
+        self.stdout.write("🧹 Nettoyage (Interpolation)...")
+        numeric_cols = [
+            'current_intensity', 'temperature_motor', 'vibration_motor',
+            'temperature_opposite', 'vibration_opposite', 'opening_flaps'
+        ]
 
-        # 5. Boucle de lecture
-        for i, point in enumerate(dataset):
-            # Payload avec données réelles
+        for col in numeric_cols:
+            df[col] = pd.to_numeric(df[col], errors='coerce')
+            df[col] = df[col].interpolate(method='linear').bfill().ffill()
+
+        count = len(df)
+        self.stdout.write(self.style.SUCCESS(f"✅ {count} points prêts."))
+
+        # 6. Envoi
+        records = df.to_dict('records')
+
+        for i, point in enumerate(records):
+            # --- CORRECTION ICI : ON AJOUTE LES CHAMPS MANQUANTS ---
             payload = {
-                "current_intensity": point.current_intensity or 0.0,
-                "temperature_motor": point.temperature_motor or 0.0,
-                "vibration_motor": point.vibration_motor or 0.0,
-                "temperature_opposite": point.temperature_opposite or 0.0,
-                "vibration_opposite": point.vibration_opposite or 0.0,
-                "opening_flaps": point.opening_flaps or 0.0
+                # Les champs réels de la base
+                "current_intensity": point['current_intensity'],
+                "temperature_motor": point['temperature_motor'],
+                "vibration_motor": point['vibration_motor'],
+                "temperature_opposite": point['temperature_opposite'],
+                "vibration_opposite": point['vibration_opposite'],
+                "opening_flaps": point['opening_flaps']
             }
 
             try:
@@ -74,25 +103,24 @@ class Command(BaseCommand):
                 response = requests.post(API_URL, json=payload, timeout=5)
                 duration = round(time.time() - start_req, 2)
                 
-                time_str = point.timestamp.strftime('%d/%m %H:%M')
+                time_str = point['timestamp'].strftime('%d/%m %H:%M')
 
                 if response.status_code == 200:
                     res = response.json()
-                    status = res.get('status')
-                    conf = res.get('confidence', '')
-
-                    if status == 'ANOMALY':
-                        msg = self.style.ERROR(f"🚨 ANOMALIE ({conf})")
-                    else:
-                        msg = self.style.SUCCESS(f"✅ NORMAL")
+                    status_ia = res.get('status')
+                    prob = res.get('probability', 0)
                     
-                    print(f"[{i+1}/{count}] {time_str} | API: {duration}s | {msg} | Vib: {payload['vibration_motor']:.2f}")
+                    if status_ia == 'ANOMALY':
+                        msg = self.style.ERROR(f"🚨 ANOMALIE ({prob:.1f}%)")
+                    else:
+                        msg = self.style.SUCCESS(f"✅ NORMAL ({prob:.1f}%)")
+                    
+                    print(f"[{i+1}/{count}] {time_str} | {msg} | Vib: {payload['vibration_motor']:.2f}")
                 else:
-                    print(f"⚠️ Erreur API: {response.status_code}")
+                    # --- CORRECTION ICI : ON AFFICHE LA RAISON DE L'ERREUR ---
+                    self.stdout.write(self.style.WARNING(f"⚠️ Erreur API {response.status_code}: {response.text}"))
 
             except Exception as e:
-                print(f"❌ Erreur: {e}")
+                self.stdout.write(self.style.ERROR(f"Erreur connexion: {e}"))
 
             time.sleep(speed)
-
-        self.stdout.write(self.style.SUCCESS("\n🏁 Fin de la simulation (Fin des données atteinte)."))
