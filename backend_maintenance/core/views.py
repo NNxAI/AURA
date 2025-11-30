@@ -131,8 +131,6 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     temp_mot = sensor_data.get('temperature_motor', 0)
     vib_mot = sensor_data.get('vibration_motor', 0)
     intensite = sensor_data.get('current_intensity', 0)
-
-    # ... (Le reste de la logique de contexte 'behavior_desc' reste inchangé) ...
     
     # Analyse Drifts
     vib_drift = drift_data.get('vibration_motor_drift', 0)
@@ -167,32 +165,43 @@ CAUSE: [Pourquoi]
 ACTION: [Comment]
 """
     else:
-        # On ne devrait pas passer ici souvent si tu as mis l'optimisation "Only Anomaly"
-        content = f"Machine saine. {intensite}A, {temp_mot}°C. Un conseil bref ?"
+        content = f"""Machine en bon état (Confiance: {confidence}%).
+Données actuelles: Temp {temp_mot}°C, Vib {vib_mot}mm/s, Amp {intensite}A.
+Tendances: {context_str}.
+
+Confirme que tout est normal et donne 1 conseil préventif bref.
+Format:
+STATUT: ✅ Fonctionnement normal
+CONSEIL: [Recommandation préventive]
+"""
 
     try:
-        # Initialisation du client OpenAI pointant vers OpenRouter
+		# 1. Create OpenAI client pointing to OpenRouter
         client = OpenAI(
-            base_url=API_BASE_URL,
-            api_key=OPENROUTER_API_KEY,
-        )
-        
+			base_url=API_BASE_URL,           # "https://openrouter.ai/api/v1"
+			api_key=OPENROUTER_API_KEY,      # Your API key from .env
+		)
+		
+		# 2. Send the prompt to the LLM
         response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[
-                {"role": "system", "content": "Tu es un assistant industriel concis."},
-                {"role": "user", "content": content}
-            ],
-            max_tokens=200, 
-            temperature=0.1,
-            # OpenRouter specific headers (optionnel mais recommandé)
-            extra_headers={
-                "HTTP-Referer": "https://github.com/ton-repo", # Mets ton github
-                "X-Title": "AURA Maintenance",
-            },
-        )
+			model=MODEL_NAME,                # "openai/gpt-4o-mini"
+			messages=[
+				{"role": "system", "content": "Tu es un assistant industriel concis."},
+				{"role": "user", "content": content}  # The prompt built earlier
+			],
+			max_tokens=200,                  # Max response length
+			temperature=0.1,                 # Low = more deterministic/focused
+			extra_headers={                  # OpenRouter tracking (optional)
+				"HTTP-Referer": "https://github.com/NNxAI/AURA",
+				"X-Title": "AURA Maintenance",
+			},
+		)
+		
+		# 3. Return the LLM's response text
         return response.choices[0].message.content
+	
     except Exception as e:
+		# 4. If API fails, return fallback message
         print(f"❌ Erreur OpenRouter : {e}")
         return "Analyse IA indisponible (Erreur API)."
 
