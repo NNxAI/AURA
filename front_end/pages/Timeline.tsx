@@ -1,8 +1,9 @@
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Chart } from 'react-chartjs-2';
 import { SensorData } from '../types';
 import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind } from 'lucide-react';
+import { getSensorData } from '../utils/api';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -33,50 +34,164 @@ ChartJS.register(
 // --- Zone Configuration ---
 type ChartTab = 'mechanical' | 'process' | 'electrical';
 
-// --- Mock Data Generator (Simulating CSV) ---
-const generateData = (): SensorData[] => {
-  const data: SensorData[] = [];
-  const now = Date.now();
-  const totalPoints = 100;
-  
-  for (let i = 0; i < totalPoints; i++) {
-    const relTime = -(totalPoints - i) / 2; // 0.5 hour steps
-    
-    // Simulate a "Failure Event" around -10h to -5h
-    const isFailure = i > 75 && i < 85 ? 1 : 0;
-    
-    data.push({
-      timestamp: now + (relTime * 3600 * 1000),
-      relativeTime: relTime,
-      
-      // Mechanical
-      VI_4002: 4 + Math.random() * 0.5 + (isFailure * 3), // Vibration (Normal ~4.2)
-      SI_4002: 1450 + Math.random() * 20 - (isFailure * 200), // Speed (Normal ~1450)
-      
-      // Process
-      FY_4002: 800 + Math.random() * 50, // Flow
-      PI_4002: 12 + Math.random() * 0.5 - (isFailure * 2), // Pressure (Normal ~12)
-      LT_4002: 60 + Math.random() * 2, // Level
-      
-      // Electrical
-      II_4002: 25 + Math.random() + (isFailure * 10), // Current
-      TI_4002: 85 + Math.random() * 2 + (isFailure * 15), // Temp (Normal ~88)
-      
-      prediction: isFailure as 0 | 1
-    });
-  }
-  return data;
-};
+// Extended SensorData type to match backend
+interface ExtendedSensorData {
+  timestamp: number;
+  relativeTime: number;
+  VI_4002: number;  // vibration_motor
+  SI_4002: number;  // speed (calculated/mock)
+  FY_4002: number;  // flow (mock)
+  PI_4002: number;  // pressure (mock)
+  LT_4002: number;  // level (mock)
+  II_4002: number;  // current_intensity
+  TI_4002: number;  // temperature_motor
+  prediction: 0 | 1;
+}
 
 const Timeline = () => {
   const [activeTab, setActiveTab] = useState<ChartTab>('mechanical');
-  const [data] = useState<SensorData[]>(generateData());
-  const [selectedPoint, setSelectedPoint] = useState<SensorData | null>(null);
+  const [data, setData] = useState<ExtendedSensorData[]>([]);
+  const [selectedPoint, setSelectedPoint] = useState<ExtendedSensorData | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<any>(null);
 
+  // Fetch real sensor data from backend
+  const fetchRealData = async () => {
+    try {
+      setLoading(true);
+      const sensorData = await getSensorData(100); // Get last 100 points
+      
+      // Transform backend data to chart format
+      const transformedData: ExtendedSensorData[] = sensorData.map((item, index) => {
+        const timestamp = new Date(item.timestamp).getTime();
+        const now = Date.now();
+        const relativeTime = (timestamp - now) / (3600 * 1000); // Convert to hours
+        
+        // Detect anomalies based on thresholds
+        const isAnomaly = 
+          (item.vibration_motor && item.vibration_motor > 6) ||
+          (item.temperature_motor && item.temperature_motor > 90) ||
+          (item.current_intensity && item.current_intensity > 35);
+        
+        return {
+          timestamp,
+          relativeTime,
+          VI_4002: item.vibration_motor || 0,
+          SI_4002: 1450 + Math.random() * 20, // Mock speed (could be calculated)
+          FY_4002: 800 + Math.random() * 50,  // Mock flow
+          PI_4002: 12 + Math.random() * 0.5,  // Mock pressure
+          LT_4002: 60 + Math.random() * 2,    // Mock level
+          II_4002: item.current_intensity || 0,
+          TI_4002: item.temperature_motor || 0,
+          prediction: isAnomaly ? 1 : 0
+        };
+      }).reverse(); // Reverse to show oldest first
+      
+      setData(transformedData);
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching sensor data:', err);
+      setError('Failed to load sensor data. Using mock data.');
+      // Fallback to empty or keep existing data
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // WebSocket connection for real-time updates
+  useEffect(() => {
+    // Initial fetch
+    fetchRealData();
+    
+    // Setup WebSocket connection
+    const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws/sensors/';
+    let ws: WebSocket | null = null;
+    let reconnectTimeout: NodeJS.Timeout;
+    
+    const connectWebSocket = () => {
+      try {
+        ws = new WebSocket(wsUrl);
+        
+        ws.onopen = () => {
+          console.log('✅ WebSocket connected to AURA sensor stream');
+          setError(null);
+        };
+        
+        ws.onmessage = (event) => {
+          try {
+            const message = JSON.parse(event.data);
+            
+            if (message.type === 'sensor_data') {
+              // Add new sensor data point to the chart
+              const sensorData = message.data;
+              const timestamp = new Date(sensorData.timestamp).getTime();
+              const now = Date.now();
+              const relativeTime = (timestamp - now) / (3600 * 1000);
+              
+              const isAnomaly = 
+                (sensorData.vibration_motor && sensorData.vibration_motor > 6) ||
+                (sensorData.temperature_motor && sensorData.temperature_motor > 90) ||
+                (sensorData.current_intensity && sensorData.current_intensity > 35);
+              
+              const newPoint: ExtendedSensorData = {
+                timestamp,
+                relativeTime,
+                VI_4002: sensorData.vibration_motor || 0,
+                SI_4002: 1450 + Math.random() * 20,
+                FY_4002: 800 + Math.random() * 50,
+                PI_4002: 12 + Math.random() * 0.5,
+                LT_4002: 60 + Math.random() * 2,
+                II_4002: sensorData.current_intensity || 0,
+                TI_4002: sensorData.temperature_motor || 0,
+                prediction: isAnomaly ? 1 : 0
+              };
+              
+              // Update data array - keep last 100 points
+              setData(prev => {
+                const updated = [...prev, newPoint];
+                return updated.slice(-100);
+              });
+            } else if (message.type === 'prediction') {
+              // Handle prediction updates if needed
+              console.log('Prediction:', message.data);
+            }
+          } catch (err) {
+            console.error('Error parsing WebSocket message:', err);
+          }
+        };
+        
+        ws.onerror = (error) => {
+          console.error('WebSocket error:', error);
+          setError('WebSocket connection error. Retrying...');
+        };
+        
+        ws.onclose = () => {
+          console.log('WebSocket disconnected. Reconnecting in 3s...');
+          reconnectTimeout = setTimeout(connectWebSocket, 3000);
+        };
+      } catch (err) {
+        console.error('Failed to connect WebSocket:', err);
+        reconnectTimeout = setTimeout(connectWebSocket, 3000);
+      }
+    };
+    
+    connectWebSocket();
+    
+    // Cleanup on unmount
+    return () => {
+      if (ws) {
+        ws.close();
+      }
+      if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout);
+      }
+    };
+  }, []);
+
   // Get latest status for Zone A
-  const latest = data[data.length - 1];
-  const isCritical = latest.prediction === 1 || latest.VI_4002 > 6;
+  const latest = data.length > 0 ? data[data.length - 1] : null;
+  const isCritical = latest ? (latest.prediction === 1 || latest.VI_4002 > 6) : false;
 
   // --- Zone B: Chart Configuration ---
   const chartData: ChartData<'line'> = {
@@ -230,8 +345,47 @@ const Timeline = () => {
   // Data to display in Zone C (Context)
   const contextData = selectedPoint || latest;
 
+  // Show loading state
+  if (loading && data.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-ocp-green mx-auto mb-4"></div>
+          <p className="text-gray-600 dark:text-gray-400">Loading sensor data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show error state
+  if (!latest) {
+    return (
+      <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6">
+        <div className="flex items-center gap-3">
+          <AlertCircle className="text-yellow-600" size={24} />
+          <div>
+            <h3 className="font-bold text-yellow-800 dark:text-yellow-200">No Data Available</h3>
+            <p className="text-sm text-yellow-700 dark:text-yellow-300">
+              {error || 'No sensor data found. Please check if data ingestion is running.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-fade-in pb-10">
+      
+      {/* Error Banner (if any) */}
+      {error && (
+        <div className="bg-yellow-50 dark:bg-yellow-900/20 border-l-4 border-yellow-400 p-4 rounded-r">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="text-yellow-600" />
+            <p className="text-sm text-yellow-700 dark:text-yellow-300">{error}</p>
+          </div>
+        </div>
+      )}
       
       {/* --- ZONE A: HEADER & VITALS --- */}
       <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-sm p-5 border border-gray-100 dark:border-gray-700">
@@ -250,8 +404,13 @@ const Timeline = () => {
                  {isCritical ? 'CRITICAL FAILURE' : 'SYSTEM HEALTHY'}
                </span>
              </div>
-             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1">
-               <Clock size={14} /> Data synced: {new Date(latest.timestamp).toLocaleTimeString()}
+             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
+               <Clock size={14} /> 
+               <span>Last update: {new Date(latest.timestamp).toLocaleTimeString()}</span>
+               <span className="flex items-center gap-1 text-green-600 dark:text-green-400">
+                 <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                 Live
+               </span>
              </p>
           </div>
 

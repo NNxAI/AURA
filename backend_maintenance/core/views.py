@@ -11,6 +11,8 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
 from django.utils import timezone
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from .models import PredictionLog
 # Imports locaux
 from .serializers import (
@@ -448,12 +450,13 @@ def predict_status_api(request):
     serializer = SensorDataInputSerializer(data=request.data)
     if serializer.is_valid():
         data = serializer.validated_data
+        current_time = timezone.now()
         
         # === 1. ENREGISTREMENT "LIVE" (Simulation Capteur Réel) ===
         # On sauvegarde la donnée entrante comme si elle venait d'être lue
         # Cela permet au Feature Engineering de calculer le "Drift" par rapport à "maintenant"
-        SensorData.objects.create(
-            timestamp=timezone.now(),
+        sensor_entry = SensorData.objects.create(
+            timestamp=current_time,
             current_intensity=data['current_intensity'],
             temperature_motor=data['temperature_motor'],
             vibration_motor=data['vibration_motor'],
@@ -461,6 +464,25 @@ def predict_status_api(request):
             vibration_opposite=data['vibration_opposite'],
             opening_flaps=data['opening_flaps']
         )
+        
+        # === BROADCAST SENSOR DATA VIA WEBSOCKET ===
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            async_to_sync(channel_layer.group_send)(
+                'sensor_stream',
+                {
+                    'type': 'sensor_update',
+                    'data': {
+                        'timestamp': current_time.isoformat(),
+                        'current_intensity': data['current_intensity'],
+                        'temperature_motor': data['temperature_motor'],
+                        'vibration_motor': data['vibration_motor'],
+                        'temperature_opposite': data['temperature_opposite'],
+                        'vibration_opposite': data['vibration_opposite'],
+                        'opening_flaps': data['opening_flaps']
+                    }
+                }
+            )
 
         try:
             # --- 0. OFF-LINE CHECK ---
@@ -507,6 +529,28 @@ def predict_status_api(request):
                 confidence=confidence,
                 ai_diagnosis=ai_text
             )
+            
+            # === BROADCAST PREDICTION VIA WEBSOCKET ===
+            if channel_layer:
+                async_to_sync(channel_layer.group_send)(
+                    'sensor_stream',
+                    {
+                        'type': 'prediction_update',
+                        'data': {
+                            'timestamp': current_time.isoformat(),
+                            'status': final_status,
+                            'type_detail': raw_label,
+                            'confidence': confidence,
+                            'ai_diagnosis': ai_text,
+                            'alert': final_status != "NORMAL",
+                            'sensor_data': {
+                                'vibration': data['vibration_motor'],
+                                'temperature': data['temperature_motor'],
+                                'current': data['current_intensity']
+                            }
+                        }
+                    }
+                )
 
             # ... (Garde ta logique d'Alert et d'assignation technicien ici) ...
 

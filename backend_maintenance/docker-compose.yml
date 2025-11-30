@@ -9,10 +9,10 @@ services:
       - POSTGRES_USER=aura_user
       - POSTGRES_PASSWORD=aura_password
 
-  # 2. Ton Backend Django (Lui, il marchait déjà bien)
+  # 2. Ton Backend Django (Avec support WebSocket via Daphne)
   web:
     build: .
-    command: python manage.py runserver 0.0.0.0:8000
+    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
     volumes:
       - .:/app
     ports:
@@ -20,7 +20,7 @@ services:
     environment:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - OPENROUTER_API_KEY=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 #ktb hnaya key dyalk
+      - OPENROUTER_API_KEY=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 #ktb hnaya key dyalk
     depends_on:
       - db
       - redis
