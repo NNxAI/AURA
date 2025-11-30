@@ -128,19 +128,35 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     if not OPENROUTER_API_KEY:
         return "⚠️ Clé API OpenRouter manquante. Vérifiez votre .env ou docker-compose."
 
+    # Extract all 6 sensor values
     temp_mot = sensor_data.get('temperature_motor', 0)
+    temp_opp = sensor_data.get('temperature_opposite', 0)
     vib_mot = sensor_data.get('vibration_motor', 0)
+    vib_opp = sensor_data.get('vibration_opposite', 0)
     intensite = sensor_data.get('current_intensity', 0)
+    flaps = sensor_data.get('opening_flaps', 0)
     
-    # Analyse Drifts
+    # Analyse Drifts (all 6 sensors)
     vib_drift = drift_data.get('vibration_motor_drift', 0)
+    vib_opp_drift = drift_data.get('vibration_opposite_drift', 0)
     temp_drift = drift_data.get('temperature_motor_drift', 0)
+    temp_opp_drift = drift_data.get('temperature_opposite_drift', 0)
+    amp_drift = drift_data.get('current_intensity_drift', 0)
+    flaps_drift = drift_data.get('opening_flaps_drift', 0)
     
     behavior_desc = []
-    if vib_drift > 0.5: behavior_desc.append("Vibration en hausse")
-    if temp_drift > 2.0: behavior_desc.append("Surchauffe détectée")
-    if temp_mot > 90: behavior_desc.append("TEMPÉRATURE CRITIQUE") 
-    if vib_mot > 7: behavior_desc.append("VIBRATION CRITIQUE") 
+    # Vibration analysis
+    if vib_drift > 0.5 or vib_opp_drift > 0.5: behavior_desc.append("Vibration en hausse")
+    if vib_mot > 7 or vib_opp > 7: behavior_desc.append("VIBRATION CRITIQUE")
+    # Temperature analysis
+    if temp_drift > 2.0 or temp_opp_drift > 2.0: behavior_desc.append("Surchauffe détectée")
+    if temp_mot > 90 or temp_opp > 90: behavior_desc.append("TEMPÉRATURE CRITIQUE")
+    # Current analysis
+    if amp_drift > 5.0: behavior_desc.append("Ampérage en hausse")
+    if intensite < 5: behavior_desc.append("Sous-charge détectée")
+    elif intensite > 40: behavior_desc.append("Surcharge détectée")
+    # Flaps analysis
+    if abs(flaps_drift) > 10: behavior_desc.append("Variation trappes anormale")
     
     context_str = ", ".join(behavior_desc) if behavior_desc else "Signaux stables"
 
@@ -149,11 +165,13 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     if status_label == "ANOMALY":
         historical_context = get_historical_context(raw_label, sensor_data)
 
-    # Prompt optimisé
+    # Prompt optimisé avec les 6 capteurs
     if status_label == "ANOMALY":
         content = f"""Tu es un Expert Maintenance chez OCP. Agis vite.
 Alerte '{raw_label}' (Confiance: {confidence}%).
-Données: Temp {temp_mot}°C, Vib {vib_mot}mm/s, Amp {intensite}A.
+Capteurs Moteur: Temp {temp_mot}°C, Vib {vib_mot}mm/s
+Capteurs Palier Opposé: Temp {temp_opp}°C, Vib {vib_opp}mm/s
+Électrique: Ampérage {intensite}A | Trappes: {flaps}%
 Tendances: {context_str}.
 Historique similaire:
 {historical_context}
@@ -166,7 +184,7 @@ ACTION: [Comment]
 """
     else:
         content = f"""Machine en bon état (Confiance: {confidence}%).
-Données actuelles: Temp {temp_mot}°C, Vib {vib_mot}mm/s, Amp {intensite}A.
+Capteurs: Temp Moteur {temp_mot}°C, Temp Opposé {temp_opp}°C, Vib Moteur {vib_mot}mm/s, Vib Opposé {vib_opp}mm/s, Amp {intensite}A, Trappes {flaps}%
 Tendances: {context_str}.
 
 Confirme que tout est normal et donne 1 conseil préventif bref.
@@ -252,7 +270,8 @@ def prepare_features(input_data):
     
     drift_info = {}
 
-    for col in ['vibration_motor', 'temperature_motor', 'current_intensity']:
+    # Calculate drift for ALL 6 sensors (must match train_model.py)
+    for col in base_cols:
         # Conversion forcée en numérique pour éviter les erreurs de type
         series = pd.to_numeric(df[col], errors='coerce').fillna(method='ffill').fillna(method='bfill')
         
