@@ -66,7 +66,7 @@ const Overview = () => {
    };
 
    // --- MECHANICAL SPARKLINE CONFIG ---
-   // Simulating a vibration trend
+   // Simulating vibration côté moteur trend
    const sparkData = [4.2, 4.1, 4.3, 4.5, 4.2, 4.8, 5.1, 4.9, 4.2, 4.1];
    const sparklineData: ChartData<'line'> = {
       labels: sparkData.map((_, i) => i),
@@ -162,23 +162,23 @@ const Overview = () => {
          {/* --- SECTION 2: SUBSYSTEM CARDS --- */}
          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
 
-            {/* Card A: Mechanical Health */}
+            {/* Card A: Vibrations */}
             <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-5 flex flex-col">
                <div className="flex items-center gap-3 mb-4">
                   <div className="p-2 bg-amber-50 dark:bg-amber-900/20 rounded-lg text-amber-500">
                      <Activity size={20} />
                   </div>
-                  <h3 className="font-bold text-gray-900 dark:text-white">Mechanical</h3>
+                  <h3 className="font-bold text-gray-900 dark:text-white">Vibrations</h3>
                </div>
 
                <div className="grid grid-cols-2 gap-4 mb-4">
                   <div>
-                     <p className="text-xs text-gray-500 uppercase">Vibration</p>
+                     <p className="text-xs text-gray-500 uppercase">Côté Moteur</p>
                      <p className="text-xl font-bold text-gray-900 dark:text-white">4.2 <span className="text-xs font-normal text-gray-400">mm/s</span></p>
                   </div>
                   <div>
-                     <p className="text-xs text-gray-500 uppercase">Speed</p>
-                     <p className="text-xl font-bold text-gray-900 dark:text-white">1450 <span className="text-xs font-normal text-gray-400">RPM</span></p>
+                     <p className="text-xs text-gray-500 uppercase">Côté Opposé</p>
+                     <p className="text-xl font-bold text-gray-900 dark:text-white">0.5 <span className="text-xs font-normal text-gray-400">mm/s</span></p>
                   </div>
                </div>
 
@@ -187,43 +187,43 @@ const Overview = () => {
                   <Line data={sparklineData} options={sparklineOptions} />
                </div>
                <div className="mt-2 text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                  <AlertTriangle size={10} /> Vibration trend stabilizing
+                  <AlertTriangle size={10} /> Tendance de vibration en stabilisation
                </div>
             </div>
 
-            {/* Card B: Process Flow */}
+            {/* Card B: Températures */}
             <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-5">
                <div className="flex items-center gap-3 mb-6">
                   <div className="p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-blue-500">
-                     <Wind size={20} />
+                     <Thermometer size={20} />
                   </div>
-                  <h3 className="font-bold text-gray-900 dark:text-white">Process Flow</h3>
+                  <h3 className="font-bold text-gray-900 dark:text-white">Températures</h3>
                </div>
 
                <div className="space-y-4">
-                  <ProgressBar label="Pressure (PI_4002)" value={12.4} max={20} unit="Bar" colorClass="bg-blue-500" />
-                  <ProgressBar label="Flow Rate (FY_4002)" value={840} max={1000} unit="L/min" colorClass="bg-cyan-400" />
-                  <ProgressBar label="Fill Level (LT_4002)" value={65} max={100} unit="%" colorClass="bg-indigo-500" />
+                  <ProgressBar label="Température côté moteur" value={88} max={120} unit="°C" colorClass="bg-red-500" />
+                  <ProgressBar label="Température côté opposé" value={40} max={120} unit="°C" colorClass="bg-orange-400" />
+                  <ProgressBar label="Ouverture volets" value={100} max={100} unit="%" colorClass="bg-cyan-400" />
                </div>
             </div>
 
-            {/* Card C: Electrical & Thermal */}
+            {/* Card C: Électrique */}
             <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-5 relative overflow-hidden">
                <div className="flex items-center gap-3 mb-6 relative z-10">
                   <div className="p-2 bg-red-50 dark:bg-red-900/20 rounded-lg text-red-500">
                      <Zap size={20} />
                   </div>
-                  <h3 className="font-bold text-gray-900 dark:text-white">Electrical</h3>
+                  <h3 className="font-bold text-gray-900 dark:text-white">Électrique</h3>
                </div>
 
                <div className="flex items-center justify-between relative z-10">
                   <div className="space-y-4">
                      <div>
-                        <p className="text-xs text-gray-500 uppercase">Current (II)</p>
+                        <p className="text-xs text-gray-500 uppercase">Ampérage Moteur</p>
                         <p className="text-2xl font-black text-gray-900 dark:text-white">25.4 <span className="text-sm font-normal text-gray-400">A</span></p>
                      </div>
                      <div>
-                        <p className="text-xs text-gray-500 uppercase">Temp (TI)</p>
+                        <p className="text-xs text-gray-500 uppercase">Temp. Moteur</p>
                         <p className="text-2xl font-black text-gray-900 dark:text-white">88.2 <span className="text-sm font-normal text-gray-400">°C</span></p>
                      </div>
                   </div>
@@ -246,10 +246,10 @@ const Overview = () => {
          <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden">
             <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-gray-50 dark:bg-white/5">
                <h3 className="font-bold text-gray-700 dark:text-white flex items-center gap-2">
-                  <Clock size={18} /> Recent Activity Log
+                  <Clock size={18} /> Journal d'Activité Récente
                </h3>
                <Link to="/alerts" className="text-xs font-bold text-ocp-green hover:text-green-700">
-                  View All Alerts
+                  Voir Toutes les Alertes
                </Link>
             </div>
 
@@ -260,9 +260,9 @@ const Overview = () => {
                   <span className="text-xs font-mono text-gray-400 shrink-0">10:42 AM</span>
                   <div className="flex-1">
                      <p className="text-sm font-bold text-gray-900 dark:text-white group-hover:text-ocp-green transition-colors">
-                        Vibration Anomaly Detected (AI Prediction)
+                        Anomalie de Vibration Détectée (Prédiction IA)
                      </p>
-                     <p className="text-xs text-gray-500">Confidence: 98% • Mechanical Subsystem</p>
+                     <p className="text-xs text-gray-500">Confiance: 98% • Système de Vibrations</p>
                   </div>
                   <ChevronRight size={16} className="text-gray-300 group-hover:text-ocp-green" />
                </Link>
@@ -273,9 +273,9 @@ const Overview = () => {
                   <span className="text-xs font-mono text-gray-400 shrink-0">08:15 AM</span>
                   <div className="flex-1">
                      <p className="text-sm font-bold text-gray-900 dark:text-white group-hover:text-ocp-green transition-colors">
-                        Intake Pressure Variability {'>'} 5%
+                        Variabilité de Température {'>'} 5%
                      </p>
-                     <p className="text-xs text-gray-500">Process Flow Subsystem</p>
+                     <p className="text-xs text-gray-500">Système de Températures</p>
                   </div>
                   <ChevronRight size={16} className="text-gray-300 group-hover:text-ocp-green" />
                </Link>
@@ -283,12 +283,12 @@ const Overview = () => {
                {/* Log Item 3 */}
                <div className="flex items-center gap-4 p-4 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors opacity-60">
                   <div className="w-2 h-2 rounded-full bg-green-500 shrink-0"></div>
-                  <span className="text-xs font-mono text-gray-400 shrink-0">Yesterday</span>
+                  <span className="text-xs font-mono text-gray-400 shrink-0">Hier</span>
                   <div className="flex-1">
                      <p className="text-sm font-bold text-gray-900 dark:text-white">
-                        Routine Diagnostic Cycle Complete
+                        Cycle de Diagnostic de Routine Terminé
                      </p>
-                     <p className="text-xs text-gray-500">System Healthy</p>
+                     <p className="text-xs text-gray-500">Système Sain</p>
                   </div>
                </div>
             </div>

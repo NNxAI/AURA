@@ -34,6 +34,28 @@ ChartJS.register(
 // --- Zone Configuration ---
 type ChartTab = 'mechanical' | 'process' | 'electrical';
 
+// Tab descriptions for user guidance
+const TAB_INFO = {
+  mechanical: {
+    title: 'Vibrations',
+    description: 'Surveillance des vibrations côté moteur et côté opposé',
+    icon: Activity,
+    color: 'text-blue-600'
+  },
+  process: {
+    title: 'Températures',
+    description: 'Surveillance des températures côté moteur et côté opposé',
+    icon: Thermometer,
+    color: 'text-cyan-600'
+  },
+  electrical: {
+    title: 'Ampérage & Volets',
+    description: 'Surveillance de l\'ampérage du moteur et ouverture des volets',
+    icon: Zap,
+    color: 'text-orange-600'
+  }
+};
+
 // Extended SensorData type to match backend
 interface ExtendedSensorData {
   timestamp: number;
@@ -209,10 +231,10 @@ const Timeline = () => {
         order: 99 // Draw behind lines
       },
       
-      // --- MECHANICAL TAB ---
+      // --- VIBRATIONS TAB ---
       ...(activeTab === 'mechanical' ? [
         {
-          label: 'Vibration (VI_4002)',
+          label: 'Vibration côté moteur',
           data: data.map(d => d.VI_4002),
           borderColor: '#FDB913', // OCP Gold
           backgroundColor: '#FDB913',
@@ -222,7 +244,7 @@ const Timeline = () => {
           pointHoverRadius: 6,
         },
         {
-          label: 'Speed (SI_4002)',
+          label: 'Vibration côté opposé',
           data: data.map(d => d.SI_4002),
           borderColor: '#008541', // OCP Green
           backgroundColor: '#008541',
@@ -233,37 +255,37 @@ const Timeline = () => {
         }
       ] : []),
 
-      // --- PROCESS TAB ---
+      // --- TEMPÉRATURES TAB ---
       ...(activeTab === 'process' ? [
         {
-          label: 'Pressure (PI_4002)',
-          data: data.map(d => d.PI_4002),
-          borderColor: '#00bcd4', // Cyan
-          yAxisID: 'y_main',
-          pointRadius: 0,
-        },
-        {
-          label: 'Flow (FY_4002)',
-          data: data.map(d => d.FY_4002),
-          borderColor: '#3f51b5', // Indigo
-          yAxisID: 'y_secondary',
-          pointRadius: 0,
-        }
-      ] : []),
-
-      // --- ELECTRICAL TAB ---
-      ...(activeTab === 'electrical' ? [
-        {
-          label: 'Temp (TI_4002)',
+          label: 'Température côté moteur',
           data: data.map(d => d.TI_4002),
           borderColor: '#ef5350', // Red
           yAxisID: 'y_main',
           pointRadius: 0,
         },
         {
-          label: 'Current (II_4002)',
-          data: data.map(d => d.II_4002),
+          label: 'Température côté opposé',
+          data: data.map(d => d.PI_4002),
           borderColor: '#ff9800', // Orange
+          yAxisID: 'y_secondary',
+          pointRadius: 0,
+        }
+      ] : []),
+
+      // --- AMPÉRAGE & VOLETS TAB ---
+      ...(activeTab === 'electrical' ? [
+        {
+          label: 'Ampérage du moteur',
+          data: data.map(d => d.II_4002),
+          borderColor: '#3f51b5', // Indigo
+          yAxisID: 'y_main',
+          pointRadius: 0,
+        },
+        {
+          label: 'Ouverture volets',
+          data: data.map(d => d.FY_4002),
+          borderColor: '#00bcd4', // Cyan
           yAxisID: 'y_secondary',
           pointRadius: 0,
         }
@@ -394,22 +416,25 @@ const Timeline = () => {
           {/* Title & Status */}
           <div>
              <div className="flex items-center gap-3 mb-1">
-               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Digital Twin: Ventilator C-07</h2>
+               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Surveillance en Temps Réel</h2>
+               <span className="text-sm px-2 py-1 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">
+                 Ventilateur C-07
+               </span>
                <span className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 ${
                  isCritical 
                    ? 'bg-red-100 text-red-700 animate-pulse border border-red-200' 
                    : 'bg-green-100 text-green-700 border border-green-200'
                }`}>
                  {isCritical ? <AlertCircle size={12} /> : <CheckCircle size={12} />}
-                 {isCritical ? 'CRITICAL FAILURE' : 'SYSTEM HEALTHY'}
+                 {isCritical ? '⚠️ ANOMALIE DÉTECTÉE' : '✓ FONCTIONNEMENT NORMAL'}
                </span>
              </div>
              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
                <Clock size={14} /> 
-               <span>Last update: {new Date(latest.timestamp).toLocaleTimeString()}</span>
+               <span>Dernière mise à jour : {new Date(latest.timestamp).toLocaleTimeString()}</span>
                <span className="flex items-center gap-1 text-green-600 dark:text-green-400">
                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
-                 Live
+                 En Direct
                </span>
              </p>
           </div>
@@ -417,29 +442,30 @@ const Timeline = () => {
           {/* Vitals Strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full lg:w-auto">
             <VitalCard 
-              title="Vibration" 
+              title="Vibration moteur" 
               value={latest.VI_4002.toFixed(1)} 
               unit="mm/s" 
               icon={Activity} 
               isDanger={latest.VI_4002 > 6}
             />
             <VitalCard 
-              title="Temp" 
+              title="Température moteur" 
               value={latest.TI_4002.toFixed(1)} 
               unit="°C" 
               icon={Thermometer}
               isDanger={latest.TI_4002 > 90}
             />
             <VitalCard 
-              title="Pressure" 
-              value={latest.PI_4002.toFixed(1)} 
-              unit="Bar" 
-              icon={Gauge}
+              title="Ampérage" 
+              value={latest.II_4002.toFixed(1)} 
+              unit="A" 
+              icon={Zap}
+              isDanger={latest.II_4002 > 35}
             />
             <VitalCard 
-              title="Speed" 
-              value={latest.SI_4002.toFixed(0)} 
-              unit="RPM" 
+              title="Ouverture volets" 
+              value={latest.FY_4002.toFixed(0)} 
+              unit="%" 
               icon={Wind}
             />
           </div>
@@ -449,25 +475,38 @@ const Timeline = () => {
       {/* --- ZONE B: MASTER CHART --- */}
       <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden">
         
-        {/* Tabs */}
-        <div className="flex border-b border-gray-100 dark:border-gray-700">
-          {[
-            { id: 'mechanical', label: 'Mechanical', icon: Activity },
-            { id: 'process', label: 'Process', icon: Droplets },
-            { id: 'electrical', label: 'Electrical', icon: Zap },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as ChartTab)}
-              className={`flex-1 py-4 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-gray-50 dark:bg-white/5 text-ocp-green border-b-2 border-ocp-green'
-                  : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5'
-              }`}
-            >
-              <tab.icon size={16} /> {tab.label}
-            </button>
-          ))}
+        {/* Tabs with descriptions */}
+        <div className="border-b border-gray-100 dark:border-gray-700">
+          <div className="flex">
+            {Object.entries(TAB_INFO).map(([key, info]) => (
+              <button
+                key={key}
+                onClick={() => setActiveTab(key as ChartTab)}
+                className={`flex-1 py-4 px-3 text-sm font-bold flex items-center justify-center gap-2 transition-all relative ${
+                  activeTab === key
+                    ? 'bg-gray-50 dark:bg-white/5 text-ocp-green'
+                    : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5'
+                }`}
+              >
+                <info.icon size={16} /> 
+                <span className="hidden sm:inline">{info.title}</span>
+                <span className="sm:hidden">{key === 'mechanical' ? 'Health' : key === 'process' ? 'Operating' : 'Power'}</span>
+                {activeTab === key && (
+                  <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-ocp-green"></div>
+                )}
+              </button>
+            ))}
+          </div>
+          
+          {/* Active tab description */}
+          <div className="px-4 py-3 bg-blue-50 dark:bg-blue-900/20 border-t border-blue-100 dark:border-blue-800">
+            <p className="text-xs text-gray-700 dark:text-gray-300 flex items-start gap-2">
+              <span className={`mt-0.5 ${TAB_INFO[activeTab].color}`}>
+                {React.createElement(TAB_INFO[activeTab].icon, { size: 14 })}
+              </span>
+              <span>{TAB_INFO[activeTab].description}</span>
+            </p>
+          </div>
         </div>
 
         {/* Chart Area */}
@@ -489,41 +528,70 @@ const Timeline = () => {
                  <MapPin size={24} />
               </div>
               <div className="flex-1">
-                 <div className="flex justify-between items-start">
-                   <h3 className="font-bold text-lg text-gray-900 dark:text-white">
-                     Analysis Point: {new Date(contextData.timestamp).toLocaleTimeString()}
-                   </h3>
+                 <div className="flex justify-between items-start mb-2">
+                   <div>
+                     <h3 className="font-bold text-lg text-gray-900 dark:text-white">
+                       Analyse Détaillée
+                     </h3>
+                     <p className="text-xs text-gray-500 dark:text-gray-400">
+                       {new Date(contextData.timestamp).toLocaleString()}
+                     </p>
+                   </div>
                    {contextData.prediction === 1 && (
-                     <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-bold border border-red-200">
-                        AI FLAGGED EVENT
+                     <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-bold border border-red-200 flex items-center gap-1">
+                        <AlertCircle size={12} />
+                        Anomalie Détectée
                      </span>
                    )}
                  </div>
                  
                  <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div>
-                       <p className="text-xs text-gray-500 uppercase">Vibration (VI)</p>
-                       <p className="font-mono font-bold">{contextData.VI_4002.toFixed(2)}</p>
+                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                       <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Vibration côté moteur</p>
+                       <p className="font-mono font-bold text-lg text-gray-900 dark:text-white">
+                         {contextData.VI_4002.toFixed(2)} <span className="text-xs text-gray-500">mm/s</span>
+                       </p>
+                       <p className="text-[10px] text-gray-400 mt-1">
+                         {contextData.VI_4002 > 6 ? '⚠️ Vibration élevée' : '✓ Normal'}
+                       </p>
                     </div>
-                    <div>
-                       <p className="text-xs text-gray-500 uppercase">Temp (TI)</p>
-                       <p className="font-mono font-bold">{contextData.TI_4002.toFixed(1)}°C</p>
+                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                       <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Température côté moteur</p>
+                       <p className="font-mono font-bold text-lg text-gray-900 dark:text-white">
+                         {contextData.TI_4002.toFixed(1)} <span className="text-xs text-gray-500">°C</span>
+                       </p>
+                       <p className="text-[10px] text-gray-400 mt-1">
+                         {contextData.TI_4002 > 90 ? '⚠️ Température élevée' : '✓ Normal'}
+                       </p>
                     </div>
-                    <div>
-                       <p className="text-xs text-gray-500 uppercase">Flow (FY)</p>
-                       <p className="font-mono font-bold">{contextData.FY_4002.toFixed(0)}</p>
+                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                       <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Ouverture volets</p>
+                       <p className="font-mono font-bold text-lg text-gray-900 dark:text-white">
+                         {contextData.FY_4002.toFixed(0)} <span className="text-xs text-gray-500">%</span>
+                       </p>
+                       <p className="text-[10px] text-gray-400 mt-1">✓ Normal</p>
                     </div>
-                    <div>
-                       <p className="text-xs text-gray-500 uppercase">Current (II)</p>
-                       <p className="font-mono font-bold">{contextData.II_4002.toFixed(1)}A</p>
+                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+                       <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Ampérage du moteur</p>
+                       <p className="font-mono font-bold text-lg text-gray-900 dark:text-white">
+                         {contextData.II_4002.toFixed(1)} <span className="text-xs text-gray-500">A</span>
+                       </p>
+                       <p className="text-[10px] text-gray-400 mt-1">
+                         {contextData.II_4002 > 35 ? '⚠️ Ampérage élevé' : '✓ Normal'}
+                       </p>
                     </div>
                  </div>
 
-                 <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-                   {contextData.prediction === 1 
-                     ? "The AI model detected a distinct pattern correlation between rising vibration and temperature levels here. This signature matches previous bearing failures." 
-                     : "Sensor readings appear within normal operating thresholds. No anomalies detected by the predictive model."}
-                 </p>
+                 <div className="mt-4 p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
+                   <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mb-2 uppercase">
+                     🤖 Analyse IA
+                   </p>
+                   <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                     {contextData.prediction === 1 
+                       ? "⚠️ ATTENTION : Les capteurs détectent des anomalies. Les vibrations et la température sont élevées. Cela peut indiquer une usure des pièces. Une inspection est recommandée pour éviter une panne." 
+                       : "✓ Tout fonctionne normalement. Tous les paramètres sont dans les plages acceptables. La machine fonctionne correctement. Continuez la surveillance régulière."}
+                   </p>
+                 </div>
               </div>
            </div>
         </div>
