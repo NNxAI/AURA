@@ -149,6 +149,24 @@ export async function updateAlert(id: number, data: Partial<AlertLog>): Promise<
   });
 }
 
+export interface ManualAlertRequest {
+  type: string;
+  description: string;
+  severity?: string;
+  asset_id?: string;
+  failure_type: string;
+  start_time?: string;
+  end_time?: string;
+  failure_description?: string;
+}
+
+export async function createManualAlert(data: ManualAlertRequest): Promise<any> {
+  return fetchAPI('/alerts/create_manual/', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
 // Sensor Data API
 export interface SensorData {
   id?: number;
@@ -188,6 +206,7 @@ export default {
   deleteTechnician,
   getAlerts,
   createAlert,
+  createManualAlert,
   updateAlert,
   deleteAlert,
   getSensorData,

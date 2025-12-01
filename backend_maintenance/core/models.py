@@ -93,6 +93,15 @@ class Alert(models.Model):
     ai_diagnosis = models.TextField(blank=True, null=True)
     technician_name = models.CharField(max_length=100, blank=True, null=True)
     technician_role = models.CharField(max_length=100, blank=True, null=True)
+    is_manual = models.BooleanField(default=False)
+    
+    # Store full sensor data for manual alerts
+    current_intensity = models.FloatField(null=True, blank=True)
+    temperature_motor = models.FloatField(null=True, blank=True)
+    vibration_motor = models.FloatField(null=True, blank=True)
+    temperature_opposite = models.FloatField(null=True, blank=True)
+    vibration_opposite = models.FloatField(null=True, blank=True)
+    opening_flaps = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ['-timestamp']

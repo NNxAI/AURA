@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Chart } from 'react-chartjs-2';
 import { SensorData } from '../types';
 import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind, FileText, TrendingUp, History, Play, Pause, Radio, Smile, Moon } from 'lucide-react';
@@ -81,6 +82,7 @@ interface AlertEvent {
 type TimeRange = '1H' | '6H' | '24H' | '7D';
 
 const Timeline = () => {
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<ChartTab>('mechanical');
   const [timeRange, setTimeRange] = useState<TimeRange>('1H');
   const [data, setData] = useState<ExtendedSensorData[]>([]);
@@ -92,6 +94,18 @@ const Timeline = () => {
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
+
+  // Set active tab based on URL parameter
+  useEffect(() => {
+    const subsystem = searchParams.get('subsystem');
+    if (subsystem === 'vibration') {
+      setActiveTab('mechanical');
+    } else if (subsystem === 'temperature') {
+      setActiveTab('process');
+    } else if (subsystem === 'electrical') {
+      setActiveTab('electrical');
+    }
+  }, [searchParams]);
 
   // Fetch real sensor data from backend
   const fetchRealData = async () => {
