@@ -117,3 +117,20 @@ class PredictionLog(models.Model):
 
     def __str__(self):
         return f"{self.timestamp.strftime('%H:%M:%S')} - {self.status} ({self.confidence}%)"
+
+class ChatMessage(models.Model):
+    SENDER_CHOICES = [
+        ('user', 'User'),
+        ('system', 'System'),
+    ]
+    
+    sender = models.CharField(max_length=10, choices=SENDER_CHOICES)
+    text = models.TextField()
+    timestamp = models.DateTimeField(auto_now_add=True)
+    language = models.CharField(max_length=10, default='en') # 'en' or 'fr'
+    
+    class Meta:
+        ordering = ['timestamp']
+
+    def __str__(self):
+        return f"{self.sender}: {self.text[:50]}..."

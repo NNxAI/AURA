@@ -33,6 +33,7 @@ from .views import (
     AlertViewSet,
     SensorDataViewSet,
     live_dashboard_data,
+    chat_api,
 )
 
 router = DefaultRouter()
@@ -48,6 +49,9 @@ urlpatterns = [
     path('live-data/', live_dashboard_data, name='live_data'),
 
     path('feedback/', submit_feedback_api, name='feedback'),
+    
+    # CHATBOT API
+    path('chat/', chat_api, name='chat_api'),
 
     # Routes Équipe (incluses via le routeur)
     path('', include(router.urls)),

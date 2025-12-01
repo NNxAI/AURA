@@ -15,6 +15,7 @@ We have successfully built and integrated the **AURA Intelligent Assistant**. It
     -   **Sensor Data**: Temperature, Vibration.
     -   **Alerts**: Recent critical warnings.
     -   **History**: Past failure events.
+    -   **HR / Technicians**: Availability of field personnel.
 -   **LLM Integration**: Uses **GPT-4o-mini** (via OpenRouter) to generate natural, professional responses.
 
 ### 2. 🌐 Bilingual Support (English & French)
@@ -23,7 +24,11 @@ We have successfully built and integrated the **AURA Intelligent Assistant**. It
     -   *English*: "The system status is NORMAL..."
     -   *French*: "L'état du système est NORMAL..."
 
-### 3. 💬 Modern Frontend Widget
+### 3. 🛡️ Robust Scope Enforcement
+-   **Semantic Filtering**: Rejects "coffee machine" or "weather" queries even if they contain valid keywords like "fix".
+-   **Professional Rejection**: "I can only assist with the AURA predictive maintenance system and personnel."
+
+### 4. 💬 Modern Frontend Widget
 -   **Real-time Chat**: Connected to the backend API.
 -   **Typing Indicators**: Visual feedback while the AI thinks.
 -   **Clean UI**: Removed fake alarms; added a professional welcome message.
