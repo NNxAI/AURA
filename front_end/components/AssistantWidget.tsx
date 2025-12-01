@@ -6,7 +6,12 @@ const AssistantWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [hasAlert, setHasAlert] = useState(false); // State for the notification badge
   const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: '0', sender: 'system', text: 'Hello! I am AURA, your maintenance assistant. System monitoring is active.', type: 'normal' }
+    {
+      id: '0',
+      sender: 'system',
+      text: 'Hello! I am AURA, your intelligent maintenance assistant. I can help you analyze dashboard data, explain alerts, and provide system status updates. How can I assist you today?',
+      type: 'normal'
+    }
   ]);
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -24,57 +29,60 @@ const AssistantWidget = () => {
 
   useEffect(scrollToBottom, [messages]);
 
-  // Simulate an incoming CRITICAL WARNING after component mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const warningMsg: ChatMessage = {
-        id: 'critical-alert-sim',
-        sender: 'system',
-        text: 'CRITICAL ALERT: Ventilator C-07 is overheating. Immediate shutdown recommended.',
-        type: 'warning',
-        meta: 'Sensor threshold exceeded (>90°C)'
-      };
-      
-      setMessages(prev => [...prev, warningMsg]);
-      if (!isOpen) {
-        setHasAlert(true); // Trigger the red dot
-      }
-    }, 3000); // 3 seconds delay
+  const [isLoading, setIsLoading] = useState(false);
 
-    return () => clearTimeout(timer);
-  }, [isOpen]);
-
-  const handleSendMessage = (e?: React.FormEvent) => {
+  const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputValue.trim()) return;
+    if (!inputValue.trim() || isLoading) return;
 
     const userText = inputValue.trim();
     const newMessage: ChatMessage = { id: Date.now().toString(), sender: 'user', text: userText, type: 'normal' };
-    
+
     setMessages(prev => [...prev, newMessage]);
     setInputValue('');
+    setIsLoading(true);
 
-    // Hardcoded Logic as per requirements
-    setTimeout(() => {
-      if (userText.toLowerCase().includes('risk') && userText.toLowerCase().includes('high')) {
-        const response: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          sender: 'system',
-          text: 'The temperature variability increased by 23% compared to normal. This pattern preceded 2 past breakdowns.',
-          meta: 'Triggered by: Temp Deviation > Threshold',
-          type: 'normal'
-        };
-        setMessages(prev => [...prev, response]);
-      } else {
-        const response: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          sender: 'system',
-          text: 'I am currently focused on analyzing the high risk indicators. Try asking: "Why is today\'s risk high?"',
-          type: 'normal'
-        };
-        setMessages(prev => [...prev, response]);
-      }
-    }, 800);
+    try {
+      // Detect language (simple heuristic)
+      const isFrench = /[éèàçùêîôûëïü]/.test(userText) ||
+        /\b(bonjour|salut|comment|pourquoi|est-ce|que)\b/i.test(userText);
+      const lang = isFrench ? 'fr' : 'en';
+
+      const response = await fetch('http://localhost:8000/api/chat/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: userText,
+          language: lang
+        }),
+      });
+
+      if (!response.ok) throw new Error('Network response was not ok');
+
+      const data = await response.json();
+
+      const botMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'system',
+        text: data.response,
+        type: 'normal'
+      };
+      setMessages(prev => [...prev, botMessage]);
+
+    } catch (error) {
+      console.error('Chat Error:', error);
+      const errorMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        sender: 'system',
+        text: "⚠️ Connection error. Please ensure the backend is running.",
+        type: 'warning'
+      };
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -91,8 +99,8 @@ const AssistantWidget = () => {
               <div>
                 <h3 className="text-white font-bold text-sm">Maintenance Assistant</h3>
                 <div className="flex items-center gap-1.5">
-                   <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
-                   <span className="text-green-100 text-xs">Online</span>
+                  <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+                  <span className="text-green-100 text-xs">Online</span>
                 </div>
               </div>
             </div>
@@ -109,11 +117,11 @@ const AssistantWidget = () => {
 
               return (
                 <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-                  <div 
+                  <div
                     className={`
                       max-w-[85%] p-3 rounded-2xl text-sm shadow-sm relative
-                      ${isUser 
-                        ? 'bg-ocp-green text-white rounded-tr-sm' 
+                      ${isUser
+                        ? 'bg-ocp-green text-white rounded-tr-sm'
                         : isWarning
                           ? 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800 rounded-tl-sm' // Warning Style
                           : 'bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-600 rounded-tl-sm' // Normal System Style
@@ -126,27 +134,37 @@ const AssistantWidget = () => {
                         <span className="font-bold text-xs uppercase text-red-700 dark:text-red-400">System Warning</span>
                       </div>
                     )}
-                    
+
                     <p className="leading-relaxed">{msg.text}</p>
                   </div>
-                  
+
                   {msg.meta && (
-                    <span className={`mt-1.5 px-2 py-0.5 text-[10px] font-bold rounded-full border inline-flex items-center gap-1 ${
-                      isWarning
-                        ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
-                        : 'bg-ocp-gold/10 text-ocp-gold border-ocp-gold/20'
-                    }`}>
+                    <span className={`mt-1.5 px-2 py-0.5 text-[10px] font-bold rounded-full border inline-flex items-center gap-1 ${isWarning
+                      ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                      : 'bg-ocp-gold/10 text-ocp-gold border-ocp-gold/20'
+                      }`}>
                       {isWarning ? <AlertTriangle size={8} /> : <Cpu size={8} />}
                       {msg.meta}
                     </span>
                   )}
-                  
+
                   <span className="text-[10px] text-gray-400 mt-1 ml-1">
                     {isUser ? 'You' : 'AURA AI'}
                   </span>
                 </div>
               );
             })}
+            {isLoading && (
+              <div className="flex items-start">
+                <div className="bg-white dark:bg-gray-700 p-3 rounded-2xl rounded-tl-sm shadow-sm border border-gray-200 dark:border-gray-600">
+                  <div className="flex gap-1">
+                    <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+                    <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+                    <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></span>
+                  </div>
+                </div>
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -159,8 +177,8 @@ const AssistantWidget = () => {
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
             />
-            <button 
-              type="submit" 
+            <button
+              type="submit"
               className="p-3 bg-ocp-green text-white rounded-xl hover:bg-green-700 transition-all hover:shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={!inputValue.trim()}
             >
@@ -175,10 +193,10 @@ const AssistantWidget = () => {
         {/* Notification Badge (Red Dot) */}
         {hasAlert && !isOpen && (
           <div className="absolute -top-1 -right-1 z-20">
-             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-             <span className="relative inline-flex rounded-full h-5 w-5 bg-red-600 border-2 border-white items-center justify-center">
-               <Bell size={10} className="text-white" fill="currentColor" />
-             </span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-5 w-5 bg-red-600 border-2 border-white items-center justify-center">
+              <Bell size={10} className="text-white" fill="currentColor" />
+            </span>
           </div>
         )}
 
@@ -190,9 +208,9 @@ const AssistantWidget = () => {
             flex items-center justify-center 
             transition-all duration-300 
             hover:scale-110 active:scale-95
-            ${hasAlert && !isOpen 
-               ? 'bg-red-600 hover:bg-red-700 animate-pulse-slow' 
-               : 'bg-ocp-green hover:bg-green-700'
+            ${hasAlert && !isOpen
+              ? 'bg-red-600 hover:bg-red-700 animate-pulse-slow'
+              : 'bg-ocp-green hover:bg-green-700'
             }
           `}
         >
@@ -202,14 +220,14 @@ const AssistantWidget = () => {
             <Bot size={32} className="text-white" />
           )}
         </button>
-        
+
         {/* Tooltip/Label on hover */}
         {!isOpen && (
-           <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-white dark:bg-gray-800 px-3 py-1.5 rounded-lg shadow-lg text-sm font-bold text-gray-700 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
-             AI Assistant
-             {/* Arrow */}
-             <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-white dark:bg-gray-800 rotate-45"></div>
-           </div>
+          <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-white dark:bg-gray-800 px-3 py-1.5 rounded-lg shadow-lg text-sm font-bold text-gray-700 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+            AI Assistant
+            {/* Arrow */}
+            <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-white dark:bg-gray-800 rotate-45"></div>
+          </div>
         )}
       </div>
     </div>
