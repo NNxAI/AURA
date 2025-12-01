@@ -69,12 +69,8 @@ const DiagnosticDashboard = () => {
   return (
     <div className="max-w-6xl mx-auto space-y-8 pb-12 animate-fade-in">
       
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Diagnostic Console</h1>
-           <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time telemetry and historical analysis for Asset C-07</p>
-        </div>
+      {/* Page Header - Time moved to top right */}
+      <div className="flex items-center justify-end">
         <div className="flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-white/5 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm">
            <Clock size={14} /> Last synced: Just now
         </div>
