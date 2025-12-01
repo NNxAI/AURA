@@ -14,18 +14,19 @@ from django.utils import timezone
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import PredictionLog
+
 # Imports locaux
 from .serializers import (
     SensorDataInputSerializer, 
     PersonnelSerializer, 
-    TrainingFeedbackSerializer, 
+    NewFailureEventSerializer, 
     AlertSerializer,
     SensorDataSerializer
 )
 from .models import (
-    MaintenancePersonnel, 
-    TrainingFeedback, 
+    MaintenancePersonnel,  
     SensorData, 
+    NewFailureEvent,
     Alert,
     FailureEvent 
 )
@@ -310,41 +311,16 @@ def prepare_features(input_data):
 # 4. API PREDICTION
 # ==========================================
 
-class FeedbackSerializer(serializers.Serializer):
-    features = serializers.DictField(help_text="JSON capteurs : {'current_intensity': 10, ...}")
-    real_label = serializers.CharField(help_text="Le vrai statut (ex: MECANIQUE)")
-    comment = serializers.CharField(required=False, help_text="Commentaire optionnel")
-
-@swagger_auto_schema(method='post', request_body=FeedbackSerializer)
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def submit_feedback_api(request):
-    data = request.data
-    try:
-        features = data.get('features', {})
-        TrainingFeedback.objects.create(
-            current_intensity=features.get('current_intensity', 0),
-            temperature_motor=features.get('temperature_motor', 0),
-            vibration_motor=features.get('vibration_motor', 0),
-            temperature_opposite=features.get('temperature_opposite', 0),
-            vibration_opposite=features.get('vibration_opposite', 0),
-            opening_flaps=features.get('opening_flaps', 0),
-            corrected_label=data.get('real_label', 'NORMAL'),
-            expert_comment=data.get('comment', '')
-        )
-        return Response({"message": "Feedback enregistré !"}, status=200)
-    except Exception as e:
-        return Response({"error": str(e)}, status=400)
+class NewFailureEventViewSet(viewsets.ModelViewSet):
+    queryset = NewFailureEvent.objects.all().order_by('-created_at')
+    serializer_class = NewFailureEventSerializer
+    permission_classes = [IsAuthenticated]
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
     permission_classes = []
 
-class FeedbackManagementViewSet(viewsets.ModelViewSet):
-    queryset = TrainingFeedback.objects.all().order_by('-created_at')
-    serializer_class = TrainingFeedbackSerializer
-    permission_classes = [IsAuthenticated]
 
 class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
