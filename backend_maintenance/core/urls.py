@@ -8,6 +8,7 @@ from .views import (
     AlertViewSet,
     SensorDataViewSet,
     live_dashboard_data,
+    get_report_data,
 )
 
 router = DefaultRouter()
@@ -21,6 +22,9 @@ urlpatterns = [
     
     # LA NOUVELLE ROUTE (Corrigée : on a enlevé "views." devant)
     path('live-data/', live_dashboard_data, name='live_data'),
+    
+    # Route pour les données du rapport PDF
+    path('report-data/', get_report_data, name='report_data'),
 
     # Routes Équipe (incluses via le routeur)
     path('', include(router.urls)),

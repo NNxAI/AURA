@@ -10,8 +10,9 @@ import Guide from './pages/Guide';
 import AssistantWidget from './components/AssistantWidget';
 import { Sun, Moon, Menu, FileText, Loader2, ChevronDown, Download } from 'lucide-react';
 import { generatePDFReport } from './utils/pdfGenerator';
-import { ALERTS_DATA, TRANSLATIONS } from './constants';
+import { TRANSLATIONS } from './constants';
 import { Language } from './types';
+import { getReportData } from './utils/api';
 
 const AppContent = () => {
   const [darkMode, setDarkMode] = useState(false);
@@ -44,12 +45,31 @@ const AppContent = () => {
     setShowReportMenu(false);
     setIsGenerating(true);
     
-    await new Promise(resolve => setTimeout(resolve, 800));
-    
-    const targetAlert = ALERTS_DATA.find(a => a.severity === 'high') || ALERTS_DATA[0];
-    await generatePDFReport(targetAlert, reportLanguage);
-    
-    setIsGenerating(false);
+    try {
+      // Récupérer les données réelles du backend
+      const reportData = await getReportData();
+      
+      // Convertir les données backend au format attendu par le générateur PDF
+      const alertData = {
+        id: `ALT-${String(reportData.id).padStart(4, '0')}`,
+        severity: reportData.severity === 'Critical' ? 'high' as const : 'medium' as const,
+        title: `${reportData.type_detail} - ${reportData.asset_id}`,
+        ventilatorId: reportData.asset_id,
+        reason: reportData.ai_diagnosis || 'Diagnostic analysis in progress...',
+        action: reportData.status === 'resolved' ? 'Resolved' :
+                reportData.status === 'assigned' ? 'Assigned to technician' : 'Pending assignment',
+        confidence: reportData.confidence
+      };
+      
+      // Générer le PDF avec le même design mais les données réelles
+      await generatePDFReport(alertData, reportLanguage);
+      
+    } catch (error) {
+      console.error('Failed to generate report:', error);
+      alert('Failed to generate report. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const t = TRANSLATIONS[language];
