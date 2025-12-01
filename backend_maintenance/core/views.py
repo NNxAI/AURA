@@ -116,6 +116,14 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
     Génère un diagnostic expert via OpenRouter (GPT-4o-mini / Gemini / Llama 3).
     """
+    # TEMPORARY FIX: Skip ALL OpenRouter API calls to speed up simulation
+    # Return immediately with a simple fallback diagnosis
+    if status_label == "ANOMALY":
+        return f"OBSERVATION: Anomalie détectée - {raw_label}\\nCONSIDÉRATION: Analyse complète disponible après connexion API\\nACTION: Inspection recommandée"
+    else:
+        return f"STATUT: ✅ Fonctionnement normal\\nCONSEIL: Continuer surveillance préventive"
+    
+    # === API CODE TEMPORARILY DISABLED ===
     # Configuration OpenRouter
     OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
     # URL officielle d'OpenRouter
@@ -126,10 +134,10 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     # "google/gemini-2.0-flash-exp:free" (Gratuit actuellement sur OpenRouter)
     MODEL_NAME = "openai/gpt-4o-mini"
 
-    # Si pas de clé, on renvoie un message par défaut pour ne pas planter
+     # Si pas de clé, on renvoie un message par défaut pour ne pas planter
     if not OPENROUTER_API_KEY:
         return "⚠️ Clé API OpenRouter manquante. Vérifiez votre .env ou docker-compose."
-
+    
     # Extract all 6 sensor values
     temp_mot = sensor_data.get('temperature_motor', 0)
     temp_opp = sensor_data.get('temperature_opposite', 0)
