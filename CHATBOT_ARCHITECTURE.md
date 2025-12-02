@@ -61,6 +61,11 @@ graph TB
 ### 4. 🌐 Bilingual Support
 -   **Seamless Switching**: Automatically detects and replies in English or French.
 
+### 5. 🔄 Conversation Management
+-   **New Conversation Button**: Small refresh icon in header allows users to start fresh instantly.
+-   **Complete Reset**: Clears both UI messages and deletes history from database (`DELETE /api/chat/clear/`).
+-   **User-Friendly UX**: Instant hover tooltip "Start New Conversation".
+
 ---
 
 ## 🔄 Development Phases (Completed)

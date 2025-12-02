@@ -5,6 +5,7 @@ import { ChatMessage } from '../types';
 const AssistantWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [hasAlert, setHasAlert] = useState(false); // State for the notification badge
+  const [showTooltip, setShowTooltip] = useState(false); // State for custom tooltip
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: '0',
@@ -30,6 +31,26 @@ const AssistantWidget = () => {
   useEffect(scrollToBottom, [messages]);
 
   const [isLoading, setIsLoading] = useState(false);
+
+  const handleNewConversation = async () => {
+    try {
+      await fetch('http://localhost:8000/api/chat/clear/', {
+        method: 'DELETE',
+      });
+
+      setMessages([
+        {
+          id: '0',
+          sender: 'system',
+          text: 'Hello! I am AURA, your intelligent maintenance assistant. I can help you analyze dashboard data, explain alerts, and provide system status updates. How can I assist you today?',
+          type: 'normal'
+        }
+      ]);
+    } catch (error) {
+      console.error('Failed to clear chat:', error);
+      alert('Failed to clear chat history. Please try again.');
+    }
+  };
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -104,9 +125,30 @@ const AssistantWidget = () => {
                 </div>
               </div>
             </div>
-            <button onClick={toggleChat} className="text-white/80 hover:text-white transition-colors p-1 hover:bg-white/10 rounded-full">
-              <X size={20} />
-            </button>
+            <div className="flex items-center gap-2">
+              {messages.length > 1 && (
+                <div className="relative">
+                  <button
+                    onClick={handleNewConversation}
+                    onMouseEnter={() => setShowTooltip(true)}
+                    onMouseLeave={() => setShowTooltip(false)}
+                    className="text-white/80 hover:text-white transition-colors p-1.5 hover:bg-white/10 rounded-full"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                  {showTooltip && (
+                    <div className="absolute top-full right-0 mt-2 px-3 py-1.5 bg-gray-900 text-white text-xs rounded-lg shadow-xl z-50 animate-fade-in whitespace-nowrap">
+                      Start New Conversation
+                    </div>
+                  )}
+                </div>
+              )}
+              <button onClick={toggleChat} className="text-white/80 hover:text-white transition-colors p-1 hover:bg-white/10 rounded-full">
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
           {/* Messages Area */}
