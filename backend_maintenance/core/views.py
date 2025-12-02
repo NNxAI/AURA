@@ -118,14 +118,6 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
     Génère un diagnostic expert via OpenRouter (GPT-4o-mini / Gemini / Llama 3).
     """
-    # TEMPORARY FIX: Skip ALL OpenRouter API calls to speed up simulation
-    # Return immediately with a simple fallback diagnosis
-    if status_label == "ANOMALY":
-        return f"OBSERVATION: Anomalie détectée - {raw_label}\\nCONSIDÉRATION: Analyse complète disponible après connexion API\\nACTION: Inspection recommandée"
-    else:
-        return f"STATUT: ✅ Fonctionnement normal\\nCONSEIL: Continuer surveillance préventive"
-    
-    # === API CODE TEMPORARILY DISABLED ===
     # Configuration OpenRouter
     OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
     # URL officielle d'OpenRouter
