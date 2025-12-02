@@ -164,9 +164,11 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
 
       yPos += 6;
       doc.setTextColor(slateDark);
+      doc.setFont('helvetica', 'bold');
       doc.text(`${t.primaryFactor}:`, margin, yPos);
       doc.setFont('helvetica', 'normal');
-      doc.text(alert.reason, margin + 45, yPos, { maxWidth: 120 });
+      const reasonText = String(alert.reason || '').substring(0, 100);
+      doc.text(reasonText, margin + 45, yPos, { maxWidth: 120 });
 
       // 4. Telemetry Table
       yPos += 15;
@@ -238,7 +240,7 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
       
       doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
-      doc.text(alert.action, margin + 20, yPos + 15);
+      doc.text(alert.action, margin + 20, yPos + 15, { maxWidth: contentWidth - 25 });
 
       doc.setFontSize(8);
       doc.setTextColor(slateLight);
@@ -249,8 +251,7 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
       doc.setFontSize(7);
       doc.setTextColor(150, 150, 150);
       doc.setFont('helvetica', 'italic');
-      const splitDisclaimer = doc.splitTextToSize(t.disclaimer, contentWidth);
-      doc.text(splitDisclaimer, margin, yPos);
+      doc.text(t.disclaimer, margin, yPos, { maxWidth: contentWidth });
 
       // Output
       const dateStr = new Date().toISOString().split('T')[0];

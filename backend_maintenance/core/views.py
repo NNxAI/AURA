@@ -14,18 +14,20 @@ from django.utils import timezone
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import PredictionLog
+
 # Imports locaux
 from .serializers import (
     SensorDataInputSerializer, 
     PersonnelSerializer, 
-    TrainingFeedbackSerializer, 
+    NewFailureEventSerializer, 
     AlertSerializer,
-    SensorDataSerializer
+    SensorDataSerializer,
+    ReportDataSerializer
 )
 from .models import (
-    MaintenancePersonnel, 
-    TrainingFeedback, 
+    MaintenancePersonnel,  
     SensorData, 
+    NewFailureEvent,
     Alert,
     FailureEvent 
 )
@@ -191,7 +193,7 @@ Tendances: {context_str}.
 
 Confirme que tout est normal et donne 1 conseil préventif bref.
 Format:
-STATUT: ✅ Fonctionnement normal
+STATUT: [OK] Fonctionnement normal
 CONSEIL: [Recommandation préventive]
 """
 
@@ -217,8 +219,11 @@ CONSEIL: [Recommandation préventive]
 			},
 		)
 		
-		# 3. Return the LLM's response text
-        return response.choices[0].message.content
+		# 3. Nettoyer la réponse pour enlever les emojis AVANT de la stocker
+        raw_response = response.choices[0].message.content
+        # Remplacer les emojis par du texte simple
+        cleaned_response = raw_response.replace('✅', '[OK]').replace('⚠️', '[ALERTE]').replace('❗', '[!]')
+        return cleaned_response
 	
     except Exception as e:
 		# 4. If API fails, return fallback message
@@ -310,41 +315,16 @@ def prepare_features(input_data):
 # 4. API PREDICTION
 # ==========================================
 
-class FeedbackSerializer(serializers.Serializer):
-    features = serializers.DictField(help_text="JSON capteurs : {'current_intensity': 10, ...}")
-    real_label = serializers.CharField(help_text="Le vrai statut (ex: MECANIQUE)")
-    comment = serializers.CharField(required=False, help_text="Commentaire optionnel")
-
-@swagger_auto_schema(method='post', request_body=FeedbackSerializer)
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def submit_feedback_api(request):
-    data = request.data
-    try:
-        features = data.get('features', {})
-        TrainingFeedback.objects.create(
-            current_intensity=features.get('current_intensity', 0),
-            temperature_motor=features.get('temperature_motor', 0),
-            vibration_motor=features.get('vibration_motor', 0),
-            temperature_opposite=features.get('temperature_opposite', 0),
-            vibration_opposite=features.get('vibration_opposite', 0),
-            opening_flaps=features.get('opening_flaps', 0),
-            corrected_label=data.get('real_label', 'NORMAL'),
-            expert_comment=data.get('comment', '')
-        )
-        return Response({"message": "Feedback enregistré !"}, status=200)
-    except Exception as e:
-        return Response({"error": str(e)}, status=400)
+class NewFailureEventViewSet(viewsets.ModelViewSet):
+    queryset = NewFailureEvent.objects.all().order_by('-created_at')
+    serializer_class = NewFailureEventSerializer
+    permission_classes = [IsAuthenticated]
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
     permission_classes = []
 
-class FeedbackManagementViewSet(viewsets.ModelViewSet):
-    queryset = TrainingFeedback.objects.all().order_by('-created_at')
-    serializer_class = TrainingFeedbackSerializer
-    permission_classes = [IsAuthenticated]
 
 class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
@@ -622,4 +602,86 @@ def live_dashboard_data(request):
             "diagnosis": log.ai_diagnosis,   
             "status": log.status
         })
+    return Response(data)
+
+# === API POUR RÉCUPÉRER LES DONNÉES DU RAPPORT ===
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def get_report_data(request):
+    """
+    Retourne les données pour générer le rapport PDF côté frontend.
+    Le frontend garde son design, mais utilise les données réelles.
+    """
+    # Chercher une alerte critique ou la dernière alerte
+    alert = Alert.objects.filter(severity='Critical').order_by('-timestamp').first()
+    
+    if not alert:
+        alert = Alert.objects.order_by('-timestamp').first()
+    
+    # Si aucune alerte, créer des données par défaut
+    if not alert:
+        last_prediction = PredictionLog.objects.order_by('-timestamp').first()
+        last_sensor = SensorData.objects.order_by('-timestamp').first()
+        
+        # Nettoyer le diagnostic pour enlever les caractères mal encodés
+        diagnosis = last_prediction.ai_diagnosis if last_prediction else 'System operating within normal parameters.'
+        # Remplacer les emojis et caractères spéciaux sans perdre les accents
+        diagnosis = diagnosis.replace('✅', '[OK]').replace('⚠️', '[ALERTE]').replace('❗', '[!]')
+        # Nettoyer les caractères de replacement Unicode (�, etc.)
+        import unicodedata
+        diagnosis = ''.join(c if c.isprintable() or c in '\n\r\t' else '' for c in diagnosis)
+        # Reconstruire si le format est cassé
+        if 'STATUT:' in diagnosis and 'Fonctionnement' in diagnosis:
+            if 'anormal' in diagnosis:
+                conseil_part = diagnosis.split('CONSEIL:')[-1].strip() if 'CONSEIL:' in diagnosis else 'Surveillance requise'
+                diagnosis = f'STATUT: [ALERTE] Fonctionnement anormal - {conseil_part}'
+            else:
+                conseil_part = diagnosis.split('CONSEIL:')[-1].strip() if 'CONSEIL:' in diagnosis else 'Système opérationnel'
+                diagnosis = f'STATUT: [OK] Fonctionnement normal - {conseil_part}'
+        
+        return Response({
+            'id': 0,
+            'asset_id': 'Ventilator C-07',
+            'timestamp': last_sensor.timestamp.isoformat() if last_sensor else timezone.now().isoformat(),
+            'temperature': last_sensor.temperature_motor if last_sensor else 75.0,
+            'vibration': last_sensor.vibration_motor if last_sensor else 4.2,
+            'severity': 'Optimal',
+            'status': 'pending',
+            'type_detail': 'NORMAL',
+            'ai_diagnosis': diagnosis,
+            'technician_name': None,
+            'technician_role': None,
+            'confidence': str(last_prediction.confidence) + '%' if last_prediction else '95%'
+        })
+    
+    # Serializer l'alerte
+    serializer = ReportDataSerializer(alert)
+    data = serializer.data
+    
+    # Nettoyer le diagnostic pour enlever les caractères mal encodés
+    if data.get('ai_diagnosis'):
+        diagnosis = data['ai_diagnosis']
+        # Remplacer les emojis sans perdre les accents
+        diagnosis = diagnosis.replace('✅', '[OK]').replace('⚠️', '[ALERTE]').replace('❗', '[!]')
+        import unicodedata
+        diagnosis = ''.join(c if c.isprintable() or c in '\n\r\t' else '' for c in diagnosis)
+        if 'STATUT:' in diagnosis and 'Fonctionnement' in diagnosis:
+            if 'anormal' in diagnosis:
+                conseil_part = diagnosis.split('CONSEIL:')[-1].strip() if 'CONSEIL:' in diagnosis else 'Surveillance requise'
+                diagnosis = f'STATUT: [ALERTE] Fonctionnement anormal - {conseil_part}'
+            else:
+                conseil_part = diagnosis.split('CONSEIL:')[-1].strip() if 'CONSEIL:' in diagnosis else 'Système opérationnel'
+                diagnosis = f'STATUT: [OK] Fonctionnement normal - {conseil_part}'
+        data['ai_diagnosis'] = diagnosis
+    
+    # Ajouter confidence si disponible
+    last_pred = PredictionLog.objects.filter(
+        timestamp__lte=alert.timestamp
+    ).order_by('-timestamp').first()
+    
+    if last_pred:
+        data['confidence'] = f"{last_pred.confidence}%"
+    else:
+        data['confidence'] = '95%'
+    
     return Response(data)

@@ -4,16 +4,16 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     predict_status_api,
     PersonnelViewSet,
-    submit_feedback_api,
-    FeedbackManagementViewSet,
+    NewFailureEventViewSet,
     AlertViewSet,
     SensorDataViewSet,
     live_dashboard_data,
+    get_report_data,
 )
 
 router = DefaultRouter()
 router.register(r'personnel', PersonnelViewSet)
-router.register(r'feedbacks', FeedbackManagementViewSet)
+router.register(r'failures', NewFailureEventViewSet)
 router.register(r'alerts', AlertViewSet)
 router.register(r'sensors', SensorDataViewSet, basename='sensors')
 urlpatterns = [
@@ -22,8 +22,9 @@ urlpatterns = [
     
     # LA NOUVELLE ROUTE (Corrigée : on a enlevé "views." devant)
     path('live-data/', live_dashboard_data, name='live_data'),
-
-    path('feedback/', submit_feedback_api, name='feedback'),
+    
+    # Route pour les données du rapport PDF
+    path('report-data/', get_report_data, name='report_data'),
 
     # Routes Équipe (incluses via le routeur)
     path('', include(router.urls)),

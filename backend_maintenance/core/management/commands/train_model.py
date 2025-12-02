@@ -5,6 +5,7 @@ import numpy as np
 from django.core.management.base import BaseCommand
 from django.conf import settings
 from core.models import SensorData, FailureEvent
+from core.models import SensorData, FailureEvent, NewFailureEvent
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, LabelEncoder
@@ -76,10 +77,16 @@ class Command(BaseCommand):
         # On ignore PROGRAMME, etc.
         failures = FailureEvent.objects.filter(failure_type__in=['MM'])
         
+        NewFailureEvents = NewFailureEvent.objects.filter(failure_type__in=['MM'])
+
+        all_failures = list(failures) + list(NewFailureEvents)
+        self.stdout.write(f"   -> {len(failures)} pannes historiques (Excel).")
+        self.stdout.write(f"   -> {len(NewFailureEvents)} nouvelles pannes signalées (Retraining).")
+
         PREDICTION_WINDOW = pd.Timedelta(hours=24)
 
         count_mm = 0
-        for failure in failures:
+        for failure in all_failures:
             start = failure.start_time
             end = failure.end_time if failure.end_time else pd.Timestamp.now(tz=start.tzinfo)
             # 24h avant -> Fin panne
