@@ -1,8 +1,9 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Chart } from 'react-chartjs-2';
 import { SensorData } from '../types';
-import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind, FileText, TrendingUp, History, Play, Pause, Radio } from 'lucide-react';
+import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind, FileText, TrendingUp, History, Play, Pause, Radio, Smile, Moon } from 'lucide-react';
 import { getSensorData } from '../utils/api';
 import {
   Chart as ChartJS,
@@ -81,6 +82,7 @@ interface AlertEvent {
 type TimeRange = '1H' | '6H' | '24H' | '7D';
 
 const Timeline = () => {
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<ChartTab>('mechanical');
   const [timeRange, setTimeRange] = useState<TimeRange>('1H');
   const [data, setData] = useState<ExtendedSensorData[]>([]);
@@ -92,6 +94,18 @@ const Timeline = () => {
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
+
+  // Set active tab based on URL parameter
+  useEffect(() => {
+    const subsystem = searchParams.get('subsystem');
+    if (subsystem === 'vibration') {
+      setActiveTab('mechanical');
+    } else if (subsystem === 'temperature') {
+      setActiveTab('process');
+    } else if (subsystem === 'electrical') {
+      setActiveTab('electrical');
+    }
+  }, [searchParams]);
 
   // Fetch real sensor data from backend
   const fetchRealData = async () => {
@@ -647,47 +661,49 @@ const Timeline = () => {
   return (
     <div className="space-y-6 animate-fade-in pb-10">
       
-      {/* Top Action Bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="text-sm text-gray-500 dark:text-gray-400">
-            Jumeau Numérique / <span className="text-gray-700 dark:text-gray-300 font-semibold">Ventilateur C-07</span>
-          </div>
+      {/* Top Action Bar - Professional Control Layout */}
+      <div className="flex items-center justify-between gap-4">
+        {/* Date Display - Left Side */}
+        <div className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-white/5 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
+          <Clock size={16} />
+          <span>{new Date().toLocaleDateString('fr-FR')}</span>
         </div>
+        
+        {/* Control Column - Right Side (aligns with chart header controls below) */}
         <div className="flex items-center gap-3">
-          {/* Live/Pause Toggle - Segmented Control */}
-          <div className="inline-flex rounded-lg border-2 border-gray-300 dark:border-gray-600 overflow-hidden shadow-sm">
-            <button
-              onClick={handleTogglePause}
-              disabled={!isPaused}
-              className={`px-4 py-2 text-sm font-semibold flex items-center gap-2 transition-all ${
-                !isPaused
-                  ? 'bg-gradient-to-r from-green-500 to-green-600 text-white shadow-lg'
-                  : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-              }`}
-            >
-              {!isPaused && <Radio size={16} className="animate-pulse" />}
-              {!isPaused && <span className="w-2 h-2 bg-white rounded-full animate-pulse"></span>}
-              <span>EN DIRECT</span>
-            </button>
-            <button
-              onClick={handleTogglePause}
-              disabled={isPaused}
-              className={`px-4 py-2 text-sm font-semibold flex items-center gap-2 transition-all border-l-2 border-gray-300 dark:border-gray-600 ${
-                isPaused
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-lg'
-                  : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-              }`}
-            >
-              <Pause size={16} />
-              <span>PAUSE</span>
-            </button>
-          </div>
+          {/* Live/Pause Toggle */}
+          <button
+            onClick={handleTogglePause}
+            className={`text-sm font-medium flex items-center gap-1 px-3 py-1.5 rounded-lg transition-all border min-w-[120px] justify-center ${
+              !isPaused
+                ? 'bg-gradient-to-r from-green-500 to-green-600 text-white border-green-600 shadow-sm'
+                : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 hover:text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800'
+            }`}
+          >
+            {!isPaused ? (
+              <>
+                <Radio size={14} className="animate-pulse" />
+                <span>EN DIRECT</span>
+              </>
+            ) : (
+              <>
+                <Play size={14} />
+                <span>REPRENDRE</span>
+              </>
+            )}
+          </button>
           
-          <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-            <Clock size={14} />
-            {new Date().toLocaleDateString('fr-FR')}
-          </div>
+          <button
+            onClick={handleTogglePause}
+            className={`text-sm font-medium flex items-center gap-1 px-3 py-1.5 rounded-lg transition-all border min-w-[100px] justify-center ${
+              isPaused
+                ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-orange-600 shadow-sm'
+                : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 hover:text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800'
+            }`}
+          >
+            <Pause size={14} />
+            <span>PAUSE</span>
+          </button>
         </div>
       </div>
 
@@ -771,15 +787,13 @@ const Timeline = () => {
         
         {/* Header with Tabs */}
         <div className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900 border-b-2 border-gray-200 dark:border-gray-700 p-4">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-600 rounded-lg shadow-md">
-                <TrendingUp size={20} className="text-white" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Analyse des Paramètres</h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C-07</p>
-              </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-green-600 rounded-lg shadow-md">
+              <TrendingUp size={20} className="text-white" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Analyse des Paramètres</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C-07</p>
             </div>
           </div>
           

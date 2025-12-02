@@ -68,7 +68,7 @@ export const TRANSLATIONS = {
     sidebar: {
       mainMenu: "Main Menu",
       dashboard: "Dashboard",
-      digitalTwin: "Digital Twin",
+      digitalTwin: "Condition Monitoring",
       alerts: "Alert",
       management: "Management",
       technicians: "Human Resources",
@@ -160,7 +160,7 @@ export const TRANSLATIONS = {
     sidebar: {
       mainMenu: "Menu Principal",
       dashboard: "Tableau de bord",
-      digitalTwin: "Jumeau Numérique",
+      digitalTwin: "Surveillance Continue",
       alerts: "Alerte",
       management: "Gestion",
       technicians: "Ressources Humaines",

@@ -1,5 +1,6 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Activity, 
   Thermometer, 
@@ -44,10 +45,39 @@ const generateMockData = (): LogEntry[] => [
 ];
 
 const DiagnosticDashboard = () => {
+  const [searchParams] = useSearchParams();
   const data = useMemo(() => generateMockData(), []);
   const [selectedLog, setSelectedLog] = useState<LogEntry>(data[0]);
 
   const currentStatus = determineStatus(selectedLog.temp, selectedLog.vibration);
+
+  // Scroll to specific subsystem section when URL parameter is present
+  useEffect(() => {
+    const subsystem = searchParams.get('subsystem');
+    if (subsystem) {
+      // Smooth scroll to the relevant metric card
+      setTimeout(() => {
+        // Map subsystem names to section IDs
+        let sectionId = `${subsystem}-section`;
+        // For electrical, scroll to temperature section (as proxy until electrical section is added)
+        if (subsystem === 'electrical') {
+          sectionId = 'temperature-section';
+        }
+        
+        const element = document.getElementById(sectionId);
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          // Add a brief highlight effect based on subsystem color
+          const colorClass = subsystem === 'vibration' ? 'ring-purple-400' : 
+                            subsystem === 'temperature' ? 'ring-blue-400' : 'ring-amber-400';
+          element.classList.add('ring-2', colorClass, 'ring-offset-2');
+          setTimeout(() => {
+            element.classList.remove('ring-2', colorClass, 'ring-offset-2');
+          }, 2000);
+        }
+      }, 300);
+    }
+  }, [searchParams]);
 
   // Helper to generate dynamic recommendations
   const getRecommendation = (status: StatusLevel) => {
@@ -69,12 +99,8 @@ const DiagnosticDashboard = () => {
   return (
     <div className="max-w-6xl mx-auto space-y-8 pb-12 animate-fade-in">
       
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Diagnostic Console</h1>
-           <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time telemetry and historical analysis for Asset C-07</p>
-        </div>
+      {/* Page Header - Time moved to top right */}
+      <div className="flex items-center justify-end">
         <div className="flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-white/5 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm">
            <Clock size={14} /> Last synced: Just now
         </div>
@@ -134,7 +160,7 @@ const DiagnosticDashboard = () => {
             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Telemetry Snapshot</h3>
             <div className="grid grid-cols-2 gap-4">
               {/* Temp Sensor */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700">
+              <div id="temperature-section" className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700 transition-all duration-300">
                  <div className="flex items-center gap-2 mb-2 text-slate-500 dark:text-slate-400">
                     <Thermometer size={16} />
                     <span className="text-xs font-medium">Motor Temp</span>
@@ -154,7 +180,7 @@ const DiagnosticDashboard = () => {
               </div>
 
               {/* Vibration Sensor */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700">
+              <div id="vibration-section" className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700 transition-all duration-300">
                  <div className="flex items-center gap-2 mb-2 text-slate-500 dark:text-slate-400">
                     <Activity size={16} />
                     <span className="text-xs font-medium">Vibration</span>

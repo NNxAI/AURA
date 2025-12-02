@@ -128,10 +128,10 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     # "google/gemini-2.0-flash-exp:free" (Gratuit actuellement sur OpenRouter)
     MODEL_NAME = "openai/gpt-4o-mini"
 
-    # Si pas de clé, on renvoie un message par défaut pour ne pas planter
+     # Si pas de clé, on renvoie un message par défaut pour ne pas planter
     if not OPENROUTER_API_KEY:
         return "⚠️ Clé API OpenRouter manquante. Vérifiez votre .env ou docker-compose."
-
+    
     # Extract all 6 sensor values
     temp_mot = sensor_data.get('temperature_motor', 0)
     temp_opp = sensor_data.get('temperature_opposite', 0)

@@ -643,23 +643,6 @@ const Alerts = () => {
                       </span>
                     </div>
                   </div>
-
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                      {isTemperatureAlert && !isVibrationAlert ? '🌡️ Temperature History (Real-time)' :
-                        isVibrationAlert && !isTemperatureAlert ? '📊 Vibration History (Real-time)' :
-                          '📈 Sensor History (Real-time)'}
-                    </h3>
-                    <div className="h-48 w-full bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
-                      {sensorHistory.length > 0 ? (
-                        <Line data={sparklineData} options={sparklineOptions} />
-                      ) : (
-                        <div className="h-full flex items-center justify-center text-slate-400 text-xs">
-                          Loading sensor data...
-                        </div>
-                      )}
-                    </div>
-                  </div>
                 </div>
 
                 {/* Diagnosis Section */}
@@ -773,8 +756,8 @@ const Alerts = () => {
                             setShowRoleDropdown(!showRoleDropdown);
                           }}
                           className={`px-2 py-1 rounded hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors font-bold flex items-center gap-1 ${selectedRole
-                              ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
-                              : 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                            ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                            : 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
                             }`}
                         >
                           {selectedRole || technician.role}
@@ -926,8 +909,18 @@ Please come as soon as possible.`;
               <div className="flex justify-center mt-4">
                 <button
                   onClick={async () => {
+                    // Ask for confirmation before closing
+                    const confirmed = window.confirm(
+                      'Are you sure you want to close this alert?\n\n' +
+                      'This action will mark the alert as resolved and remove it from the active alerts list.'
+                    );
+
+                    if (!confirmed) {
+                      return; // User cancelled, do nothing
+                    }
+
                     try {
-                      // Close the alert directly without feedback
+                      // Close the alert
                       if (selectedAlert?.id) {
                         await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
                       }
