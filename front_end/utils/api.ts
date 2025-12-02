@@ -198,6 +198,26 @@ export async function getLiveData(): Promise<LiveDataPoint[]> {
   return fetchAPI('/live-data/');
 }
 
+// Report Data API
+export interface ReportData {
+  id: number;
+  asset_id: string;
+  timestamp: string;
+  temperature: number;
+  vibration: number;
+  severity: 'Critical' | 'Warning' | 'Optimal';
+  status: 'pending' | 'assigned' | 'resolved';
+  type_detail: string;
+  ai_diagnosis: string;
+  technician_name: string | null;
+  technician_role: string | null;
+  confidence: string;
+}
+
+export async function getReportData(): Promise<ReportData> {
+  return fetchAPI('/report-data/');
+}
+
 export default {
   predictStatus,
   getTechnicians,
@@ -211,4 +231,5 @@ export default {
   deleteAlert,
   getSensorData,
   getLiveData,
+  getReportData,
 };

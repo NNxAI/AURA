@@ -27,27 +27,47 @@ class SensorData(models.Model):
         return f"SensorData {self.timestamp}"
 
 class FailureEvent(models.Model):
+    """
+    Pannes historiques importées depuis le fichier Excel (2019).
+    """
     start_time = models.DateTimeField()
     end_time = models.DateTimeField(null=True, blank=True)
     
-    # CHANGED: Removed 'choices', added db_index for faster searching
+    # Structure de référence
     failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True)
-    
     description = models.TextField(blank=True, null=True)
 
     class Meta:
         ordering = ['-start_time']
     
     def __str__(self):
-        return f"{self.failure_type} ({self.start_time})"
+        return f"HISTORIQUE: {self.failure_type} ({self.start_time})"
+
+class NewFailureEvent(models.Model):
+    """
+    NOUVEAU : Pannes signalées manuellement par l'opérateur.
+    Structure IDENTIQUE à FailureEvent pour faciliter le ré-entraînement.
+    """
+    # Exactement les mêmes champs que FailureEvent
+    start_time = models.DateTimeField(verbose_name="Début de la panne")
+    end_time = models.DateTimeField(null=True, blank=True, verbose_name="Fin de la panne")
+    
+    failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True, verbose_name="Type (ex: MM)")
+    description = models.TextField(blank=True, null=True, verbose_name="Observation")
+    
+    # On garde juste created_at pour savoir QUAND l'utilisateur l'a ajouté (pour le tri)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"SIGNALEMENT: {self.failure_type} - {self.start_time}"
 
 class MaintenancePersonnel(models.Model):
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
-    
-    # CHANGED: Removed 'choices', accepts raw strings like 'MM', 'ELEC'
     specialization = models.CharField(max_length=100)
-    
     phone_number = models.CharField(max_length=20)
     email = models.EmailField(blank=True, null=True)
     available = models.BooleanField(default=True)
@@ -55,20 +75,6 @@ class MaintenancePersonnel(models.Model):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.specialization})"
-
-class TrainingFeedback(models.Model):
-    created_at = models.DateTimeField(auto_now_add=True)
-    current_intensity = models.FloatField(default=0)
-    temperature_motor = models.FloatField(default=0)
-    vibration_motor = models.FloatField(default=0)
-    temperature_opposite = models.FloatField(default=0)
-    vibration_opposite = models.FloatField(default=0)
-    opening_flaps = models.FloatField(default=0)
-    corrected_label = models.CharField(max_length=50)
-    expert_comment = models.TextField(blank=True, null=True)
-
-    def __str__(self):
-        return f"Feedback {self.corrected_label} - {self.created_at}"
 
 class Alert(models.Model):
     SEVERITY_CHOICES = [
@@ -111,15 +117,19 @@ class Alert(models.Model):
     
 class PredictionLog(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True)
+    
     # Les données d'entrée
     temperature = models.FloatField()
     vibration = models.FloatField()
     amp = models.FloatField()
     
     # Le résultat de l'IA
-    status = models.CharField(max_length=20) # NORMAL / ANOMALY
+    status = models.CharField(max_length=20) 
     confidence = models.FloatField()
     ai_diagnosis = models.TextField(blank=True, null=True)
+    
+    # Info technicien
+    technician_info = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ['-timestamp']
