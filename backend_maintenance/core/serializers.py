@@ -9,15 +9,19 @@ class SensorDataInputSerializer(serializers.Serializer):
     vibration_opposite = serializers.FloatField(required=True)
     opening_flaps = serializers.FloatField(required=True)
 
+class ReportDataSerializer(serializers.ModelSerializer):
+    """Serializer pour les données du rapport PDF (frontend générera le PDF)"""
+    class Meta:
+        model = Alert
+        fields = ['id', 'asset_id', 'timestamp', 'temperature', 'vibration', 
+                  'severity', 'status', 'type_detail', 'ai_diagnosis', 
+                  'technician_name', 'technician_role']
+
 class PersonnelSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaintenancePersonnel
         fields = '__all__'
 
-class TrainingFeedbackSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = TrainingFeedback
-        fields = '__all__'
 
 class AlertSerializer(serializers.ModelSerializer):
     class Meta:
@@ -32,4 +36,7 @@ class SensorDataSerializer(serializers.ModelSerializer):
 class ChatMessageSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChatMessage
+class NewFailureEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NewFailureEvent
         fields = '__all__'

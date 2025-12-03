@@ -149,6 +149,24 @@ export async function updateAlert(id: number, data: Partial<AlertLog>): Promise<
   });
 }
 
+export interface ManualAlertRequest {
+  type: string;
+  description: string;
+  severity?: string;
+  asset_id?: string;
+  failure_type: string;
+  start_time?: string;
+  end_time?: string;
+  failure_description?: string;
+}
+
+export async function createManualAlert(data: ManualAlertRequest): Promise<any> {
+  return fetchAPI('/alerts/create_manual/', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
 // Sensor Data API
 export interface SensorData {
   id?: number;
@@ -165,6 +183,41 @@ export async function getSensorData(limit: number = 50): Promise<SensorData[]> {
   return fetchAPI(`/sensors/?limit=${limit}`);
 }
 
+// Live Dashboard Data API
+export interface LiveDataPoint {
+  time: string;
+  temperature: number;
+  vibration: number;
+  amp: number;
+  confidence: number;
+  diagnosis: string;
+  status: string;
+}
+
+export async function getLiveData(): Promise<LiveDataPoint[]> {
+  return fetchAPI('/live-data/');
+}
+
+// Report Data API
+export interface ReportData {
+  id: number;
+  asset_id: string;
+  timestamp: string;
+  temperature: number;
+  vibration: number;
+  severity: 'Critical' | 'Warning' | 'Optimal';
+  status: 'pending' | 'assigned' | 'resolved';
+  type_detail: string;
+  ai_diagnosis: string;
+  technician_name: string | null;
+  technician_role: string | null;
+  confidence: string;
+}
+
+export async function getReportData(): Promise<ReportData> {
+  return fetchAPI('/report-data/');
+}
+
 export default {
   predictStatus,
   getTechnicians,
@@ -173,7 +226,10 @@ export default {
   deleteTechnician,
   getAlerts,
   createAlert,
+  createManualAlert,
   updateAlert,
   deleteAlert,
   getSensorData,
+  getLiveData,
+  getReportData,
 };

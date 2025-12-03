@@ -31,12 +31,14 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',  # Must be first for WebSocket support
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'channels',
     'core',
     'rest_framework',
     'rest_framework.authtoken',
@@ -73,6 +75,17 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
+ASGI_APPLICATION = 'config.asgi.application'
+
+# Channels Configuration
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            "hosts": [('redis', 6379)],
+        },
+    },
+}
 
 
 # Database
@@ -141,3 +154,9 @@ CELERY_TIMEZONE = 'UTC'
 
 # Configuration CORS
 CORS_ALLOW_ALL_ORIGINS = True
+
+# Allow WebSocket connections from frontend
+ALLOWED_HOSTS = ['*']  # For development only
+
+# Allow WebSocket connections from frontend
+ALLOWED_HOSTS = ['*']  # For development only

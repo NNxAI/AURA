@@ -3,7 +3,7 @@ from .models import (
     SensorData, 
     FailureEvent, 
     MaintenancePersonnel, 
-    TrainingFeedback,
+    NewFailureEvent,
     Alert,          
     PredictionLog   
 )
@@ -33,10 +33,11 @@ class FailureEventAdmin(admin.ModelAdmin):
 class PersonnelAdmin(admin.ModelAdmin):
     list_display = ('first_name', 'last_name', 'specialization', 'available')
 
-# 4. FEEDBACK
-@admin.register(TrainingFeedback)
-class TrainingFeedbackAdmin(admin.ModelAdmin):
-    list_display = ('created_at', 'corrected_label', 'expert_comment')
+#4. New Failure Events lire et ajouter
+@admin.register(NewFailureEvent)
+class NewFailureEventAdmin(admin.ModelAdmin):
+    list_display = ('failure_type', 'start_time', 'end_time', 'description', 'created_at')
+    list_filter = ('failure_type',)
 
 # ==========================================
 # 5. ALERTES (VERSION SIMPLIFIÉE POUR RÉPARER LE CRASH)

@@ -2,8 +2,8 @@
 FROM python:3.11-slim
 
 # 2. Empêche Python de mettre en cache les fichiers .pyc
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
 
 # 3. Création du dossier de travail dans le conteneur
 WORKDIR /app

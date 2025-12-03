@@ -5,10 +5,13 @@ export const APP_NAME = "AURA";
 
 // OCP Colors for Charts
 export const CHART_COLORS = {
-  temperature: '#008541', // OCP Green
-  vibration: '#FDB913',   // OCP Gold
-  airflow: '#00bcd4',     // Cyan
-  risk: '#ef5350',        // Red
+  temperature_moteur: '#ef5350',      // Red - Température côté moteur
+  temperature_oppose: '#ff9800',      // Orange - Température côté opposé
+  vibration_moteur: '#FDB913',        // OCP Gold - Vibration côté moteur
+  vibration_oppose: '#008541',        // OCP Green - Vibration côté opposé
+  amperage: '#3f51b5',                // Indigo - Ampérage du moteur
+  ouverture_volets: '#00bcd4',        // Cyan - Ouverture volets
+  risk: '#ef5350',                    // Red
   grid: '#eeeeee',
   text: '#7b809a'
 };
@@ -65,7 +68,7 @@ export const TRANSLATIONS = {
     sidebar: {
       mainMenu: "Main Menu",
       dashboard: "Dashboard",
-      digitalTwin: "Digital Twin",
+      digitalTwin: "Condition Monitoring",
       alerts: "Alert",
       management: "Management",
       technicians: "Human Resources",
@@ -157,7 +160,7 @@ export const TRANSLATIONS = {
     sidebar: {
       mainMenu: "Menu Principal",
       dashboard: "Tableau de bord",
-      digitalTwin: "Jumeau Numérique",
+      digitalTwin: "Surveillance Continue",
       alerts: "Alerte",
       management: "Gestion",
       technicians: "Ressources Humaines",
