@@ -604,6 +604,158 @@ def live_dashboard_data(request):
         })
     return Response(data)
 
+# ==========================================
+# 5. CHATBOT LOGIC (ROBUST & HR INTEGRATED)
+# ==========================================
+
+from .models import ChatMessage # Ensure this is imported
+
+def get_chatbot_context():
+    """
+    Gather context from the database for the chatbot.
+    """
+    # 1. Latest Prediction (Live Status)
+    latest_log = PredictionLog.objects.last()
+    live_status = "Unknown"
+    if latest_log:
+        live_status = f"Status: {latest_log.status}, Confidence: {latest_log.confidence}%, Temp: {latest_log.temperature}°C, Vib: {latest_log.vibration}mm/s"
+
+    # 2. Active Alerts (Last 24h)
+    recent_alerts = Alert.objects.filter(
+        timestamp__gte=timezone.now() - timezone.timedelta(hours=24)
+    ).order_by('-timestamp')[:3]
+    
+    alerts_text = "No active alerts."
+    if recent_alerts.exists():
+        alerts_text = "\n".join([f"- {a.severity} Alert on {a.asset_id}: {a.type_detail}" for a in recent_alerts])
+
+    # 3. Recent Failures (History)
+    recent_failures = FailureEvent.objects.order_by('-start_time')[:2]
+    failures_text = "No recent failures."
+    if recent_failures.exists():
+        failures_text = "\n".join([f"- {f.start_time.date()}: {f.failure_type}" for f in recent_failures])
+
+    # 4. Available Technicians (HR)
+    technicians = MaintenancePersonnel.objects.filter(available=True)
+    tech_text = "No technicians available."
+    if technicians.exists():
+        tech_text = "\n".join([f"- {t.first_name} {t.last_name} ({t.specialization})" for t in technicians])
+
+    context = f"""
+    [LIVE SYSTEM STATUS]
+    {live_status}
+
+    [RECENT ALERTS]
+    {alerts_text}
+
+    [FAILURE HISTORY]
+    {failures_text}
+
+    [AVAILABLE TECHNICIANS]
+    {tech_text}
+    """
+    return context
+
+def get_llm_response(user_message, context, language):
+    """
+    Call OpenRouter (GPT-4o-mini) to generate the response.
+    """
+    OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+    API_BASE_URL = "https://openrouter.ai/api/v1" 
+    MODEL_NAME = "openai/gpt-4o-mini"
+
+    if not OPENROUTER_API_KEY:
+        return "⚠️ API Key missing. Please check .env configuration."
+
+    system_prompt = f"""
+    You are AURA, an intelligent assistant for OCP's predictive maintenance platform.
+    Your goal is to help technicians understand the system status, alerts, sensor data, and manage field personnel.
+    
+    LANGUAGE: {language} (You MUST reply in this language)
+    
+    CONTEXT DATA:
+    {context}
+    
+    INSTRUCTIONS:
+    1. Be concise, professional, and helpful.
+    2. Use the provided CONTEXT DATA to answer accurately.
+    3. If the system is NORMAL, reassure the user.
+    4. If there are ALERTS, explain them clearly.
+    5. If asked about TECHNICIANS, list who is available based on the context.
+    6. Do not invent data. If you don't know, say so.
+    
+    CRITICAL SCOPE ENFORCEMENT:
+    - You ONLY answer questions about:
+      a) AURA Dashboard & System Status
+      b) Industrial Sensors (Vibration, Temp)
+      c) Alerts & Failures
+      d) Maintenance Personnel (HR/Technicians)
+    - If the user asks about "fixing a coffee machine", "repairing a car", "weather", or any topic unrelated to this industrial site, politely REJECT the question.
+    - Say: "I can only assist with the AURA predictive maintenance system and personnel."
+    """
+
+    try:
+        client = OpenAI(
+            base_url=API_BASE_URL,
+            api_key=OPENROUTER_API_KEY,
+        )
+        
+        response = client.chat.completions.create(
+            model=MODEL_NAME,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message}
+            ],
+            max_tokens=300, 
+            temperature=0.3,
+            extra_headers={
+                "HTTP-Referer": "https://aura-maintenance.com",
+                "X-Title": "AURA Chatbot",
+            },
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        print(f"❌ OpenRouter Error: {e}")
+        return "I am currently unable to reach the AI service. Please try again later."
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def chat_api(request):
+    """
+    Endpoint for the chatbot.
+    Receives: { "message": "Hello", "language": "en" (optional) }
+    Returns: { "response": "Hi there!", "language": "en" }
+    """
+    user_message = request.data.get('message', '')
+    language = request.data.get('language', 'en')
+    
+    if not user_message:
+        return Response({"error": "Message is required"}, status=400)
+
+    # 1. Save User Message
+    ChatMessage.objects.create(
+        sender='user',
+        text=user_message,
+        language=language
+    )
+
+    # 2. Get Context (RAG) - Now includes Technicians
+    context = get_chatbot_context()
+    
+    # 3. LLM Generation (Direct call, no keyword classifier)
+    response_text = get_llm_response(user_message, context, language)
+
+    # 4. Save System Response
+    ChatMessage.objects.create(
+        sender='system',
+        text=response_text,
+        language=language
+    )
+
+    return Response({
+        "response": response_text,
+        "language": language
+    })
 # === API POUR RÉCUPÉRER LES DONNÉES DU RAPPORT ===
 @api_view(['GET'])
 @permission_classes([AllowAny])

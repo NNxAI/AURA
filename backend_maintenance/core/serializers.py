@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import SensorData, MaintenancePersonnel, Alert, NewFailureEvent
+from .models import SensorData, MaintenancePersonnel, TrainingFeedback, Alert, ChatMessage
 
 class SensorDataInputSerializer(serializers.Serializer):
     current_intensity = serializers.FloatField(required=True)
@@ -33,6 +33,9 @@ class SensorDataSerializer(serializers.ModelSerializer):
         model = SensorData
         fields = '__all__'
 
+class ChatMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ChatMessage
 class NewFailureEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = NewFailureEvent

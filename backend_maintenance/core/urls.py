@@ -8,6 +8,7 @@ from .views import (
     AlertViewSet,
     SensorDataViewSet,
     live_dashboard_data,
+    chat_api,
     get_report_data,
 )
 
@@ -22,6 +23,9 @@ urlpatterns = [
     
     # LA NOUVELLE ROUTE (Corrigée : on a enlevé "views." devant)
     path('live-data/', live_dashboard_data, name='live_data'),
+    
+    # CHATBOT API
+    path('chat/', chat_api, name='chat_api'),
     
     # Route pour les données du rapport PDF
     path('report-data/', get_report_data, name='report_data'),
