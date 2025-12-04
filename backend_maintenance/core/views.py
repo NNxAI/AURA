@@ -29,7 +29,9 @@ from .models import (
     SensorData, 
     NewFailureEvent,
     Alert,
-    FailureEvent 
+    FailureEvent,
+    RULPrediction,
+    AutoencoderModel
 )
 
 # ==========================================
@@ -37,18 +39,55 @@ from .models import (
 # ==========================================
 MODELS_DIR = os.path.join(settings.BASE_DIR, 'core/ml_models')
 
+# Variables globales pour ensemble model
+ensemble_autoencoder = None
+ensemble_encoder = None
+ensemble_rf = None
+ensemble_scaler = None
+ensemble_le = None
+ensemble_metadata = None
+
 try:
-    model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
-    scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
-    encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
+    # Essayer de charger le modèle ENSEMBLE (3 modèles ML purs: RF + XGBoost + LightGBM)
+    ensemble_rf_path = os.path.join(MODELS_DIR, 'ensemble_random_forest.pkl')
+    ensemble_scaler_path = os.path.join(MODELS_DIR, 'ensemble_scaler.pkl')
+    ensemble_le_path = os.path.join(MODELS_DIR, 'ensemble_label_encoder.pkl')
+    ensemble_metadata_path = os.path.join(MODELS_DIR, 'ensemble_metadata.json')
     
-    features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
-    if os.path.exists(features_path):
-        model_features = joblib.load(features_path)
-    else:
-        model_features = []
+    if all(os.path.exists(p) for p in [ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
+        try:
+            import json
+            
+            ensemble_rf = joblib.load(ensemble_rf_path)
+            ensemble_scaler = joblib.load(ensemble_scaler_path)
+            ensemble_le = joblib.load(ensemble_le_path)
+            
+            with open(ensemble_metadata_path, 'r') as f:
+                ensemble_metadata = json.load(f)
+            
+            n_features = ensemble_metadata.get('n_features', ensemble_metadata.get('n_features_ensemble', 0))
+            print(f"✅ Modèle ENSEMBLE chargé. Features: {n_features}")
+            model = ensemble_rf  # Utiliser RF de l'ensemble
+            scaler = ensemble_scaler
+            encoder = ensemble_le
+            model_features = ensemble_metadata['feature_cols']
+        except Exception as e:
+            print(f"⚠️ Erreur chargement ensemble: {e}")
+            ensemble_rf = None
+    
+    # Fallback: Modèle Random Forest simple
+    if ensemble_encoder is None:
+        model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
+        scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
+        encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
         
-    print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
+        features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
+        if os.path.exists(features_path):
+            model_features = joblib.load(features_path)
+        else:
+            model_features = []
+            
+        print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
 except Exception as e:
     print(f"⚠️ Erreur chargement modèles : {e}")
     model = None
@@ -114,6 +153,57 @@ def get_historical_context(failure_type, sensor_data):
 # Assure-toi d'avoir cet import en haut du fichier
 import os 
 
+def calculate_rul_estimate(drift_data, vib_mot, vib_opp, temp_mot, temp_opp):
+    """
+    Estime la durée avant panne en heures basé sur les drifts et valeurs absolues.
+    Modèle simplifié avant autoencoder complet.
+    
+    Retourne: heures avant panne estimées (float)
+    """
+    # Extraction des drifts
+    vib_drift = drift_data.get('vibration_motor_drift', 0)
+    vib_opp_drift = drift_data.get('vibration_opposite_drift', 0)
+    temp_drift = drift_data.get('temperature_motor_drift', 0)
+    temp_opp_drift = drift_data.get('temperature_opposite_drift', 0)
+    
+    # Score de dégradation (0-100)
+    degradation_score = 0
+    
+    # Vibration (40% du score)
+    if vib_mot > 8 or vib_opp > 8:
+        degradation_score += 40
+    elif vib_mot > 6 or vib_opp > 6:
+        degradation_score += 30
+    elif vib_drift > 0.5 or vib_opp_drift > 0.5:
+        degradation_score += 15
+    
+    # Température (35% du score)
+    if temp_mot > 95 or temp_opp > 95:
+        degradation_score += 35
+    elif temp_mot > 85 or temp_opp > 85:
+        degradation_score += 25
+    elif temp_drift > 2.0 or temp_opp_drift > 2.0:
+        degradation_score += 10
+    
+    # Tendances croisées (25% du score)
+    if (vib_drift > 0.3 and temp_drift > 1.0):
+        degradation_score += 25  # Double dégradation = critique
+    
+    # Conversion score -> RUL
+    # Score 0 = 720h (30 jours), Score 100 = 2h (critique imminent)
+    if degradation_score >= 80:
+        rul_hours = 2 + (100 - degradation_score) * 0.5  # 2-12h
+    elif degradation_score >= 60:
+        rul_hours = 12 + (80 - degradation_score) * 1.4  # 12-40h
+    elif degradation_score >= 40:
+        rul_hours = 40 + (60 - degradation_score) * 4.0  # 40-120h (5j)
+    elif degradation_score >= 20:
+        rul_hours = 120 + (40 - degradation_score) * 10.0  # 120-320h (13j)
+    else:
+        rul_hours = 320 + (20 - degradation_score) * 20.0  # 320-720h (30j)
+    
+    return max(2.0, min(720.0, rul_hours))  # Clamp entre 2h et 30j
+
 def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
     Génère un diagnostic expert via OpenRouter (GPT-4o-mini / Gemini / Llama 3).
@@ -169,14 +259,21 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     if status_label == "ANOMALY":
         historical_context = get_historical_context(raw_label, sensor_data)
 
-    # Prompt optimisé avec les 6 capteurs
+    # Prompt optimisé avec les 6 capteurs + RUL
     if status_label == "ANOMALY":
+        # Calcul RUL approximatif basé sur les drifts
+        rul_hours = calculate_rul_estimate(drift_data, vib_mot, vib_opp, temp_mot, temp_opp)
+        rul_days = rul_hours / 24
+        
         content = f"""Tu es un Expert Maintenance chez OCP. Agis vite.
 Alerte '{raw_label}' (Confiance: {confidence}%).
 Capteurs Moteur: Temp {temp_mot}°C, Vib {vib_mot}mm/s
 Capteurs Palier Opposé: Temp {temp_opp}°C, Vib {vib_opp}mm/s
 Électrique: Ampérage {intensite}A | Trappes: {flaps}%
 Tendances: {context_str}.
+
+⏰ DURÉE AVANT PANNE ESTIMÉE: {rul_hours:.1f} heures ({rul_days:.1f} jours)
+
 Historique similaire:
 {historical_context}
 
@@ -184,6 +281,7 @@ Analyse la cause racine et donne 1 action précise.
 Format :
 OBSERVATION: [Quoi]
 CAUSE: [Pourquoi]
+DURÉE AVANT PANNE: {rul_hours:.1f}h ({rul_days:.1f}j)
 ACTION: [Comment]
 """
     else:
@@ -450,20 +548,44 @@ def predict_status_api(request):
                     "message": "Reading skipped - waiting for more data"
                 }, status=200)  # 200 so simulation continues
             
-            # --- 2. Prédiction ML ---
+            # --- 2. Prédiction ML (avec ENSEMBLE si disponible) ---
             if forced_anomaly:
                 final_status = "ANOMALY"
                 raw_label = forced_anomaly
                 confidence = 100.0 
                 ai_input_label = forced_anomaly
             else:
-                features_scaled = scaler.transform(np.array([features_vector]))
-                pred_idx = model.predict(features_scaled)[0]
-                raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
-                
-                confidence = 100.0
-                if hasattr(model, "predict_proba"):
-                    confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
+                # Utiliser ENSEMBLE model si disponible
+                if ensemble_encoder is not None:
+                    # ENSEMBLE PREDICTION
+                    features_scaled = scaler.transform(np.array([features_vector]))
+                    
+                    # 1. Extraire features latentes
+                    latent_features = ensemble_encoder.predict(features_scaled, verbose=0)
+                    
+                    # 2. Calculer reconstruction error
+                    reconstructed = ensemble_autoencoder.predict(features_scaled, verbose=0) if ensemble_autoencoder else np.zeros_like(features_scaled)
+                    recon_error = np.mean(np.square(features_scaled - reconstructed), axis=1).reshape(-1, 1)
+                    
+                    # 3. Fusionner: original + latent + error
+                    features_ensemble = np.hstack([features_scaled, latent_features, recon_error])
+                    
+                    # 4. Prédire avec Random Forest
+                    pred_idx = model.predict(features_ensemble)[0]
+                    raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+                    
+                    confidence = 100.0
+                    if hasattr(model, "predict_proba"):
+                        confidence = round(max(model.predict_proba(features_ensemble)[0]) * 100, 2)
+                else:
+                    # FALLBACK: Random Forest simple
+                    features_scaled = scaler.transform(np.array([features_vector]))
+                    pred_idx = model.predict(features_scaled)[0]
+                    raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+                    
+                    confidence = 100.0
+                    if hasattr(model, "predict_proba"):
+                        confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
 
                 final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
                 ai_input_label = raw_label

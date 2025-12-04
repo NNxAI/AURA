@@ -28,7 +28,7 @@ Thumbs.db
 
 # Ignore other files/folders as needed
 # Add more patterns below as required
-ml_models/
+# ml_models/
 node_modules/
 
 

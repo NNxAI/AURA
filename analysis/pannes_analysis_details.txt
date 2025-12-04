@@ -1,0 +1,49 @@
+================================================================================
+ANALYSE DÉTAILLÉE DES PANNES
+================================================================================
+
+Fichier: c:\Users\L13\Desktop\AURA\backend_maintenance\Suivi_des_arrets.xlsx
+Date d'analyse: 2025-12-04 01:18:58
+Nombre total de lignes: 23
+
+COLONNES:
+1. Atelier
+2. Unite
+3. Déscription
+4. Equipement(repére)
+5. Date de debut
+6. Date de fin
+7. Heure de debut
+8. Heure de fin
+9. Type d'arret
+10. DUREE
+11. DUREE.1
+
+================================================================================
+DONNÉES COMPLÈTES
+================================================================================
+
+   Atelier  Unite                                                                                                   Déscription     Equipement(repére) Date de debut Date de fin Heure de debut Heure de fin Type d'arret     DUREE DUREE.1
+0       FP    307                                                          - Vibration élevée du ventilateur C07 côté palier A;        Ventilateur C07    2019-01-07  2019-01-08       21:00:00     05:05:00           MM  08:05:00    8,08
+1       FP    307                    - Glissement arrêt programmé : Remise en état du pavillon d'aspiration du ventilateur C07;        Ventilateur C07    2019-03-26  2019-03-27       18:00:00     00:35:00           MM  06:35:00    6,58
+2       FP    307                - Contrôle et appoint d'huile au niveau du palier B suite vibration élevée du ventilateur C07;        Ventilateur C07    2019-03-31  2019-03-31       10:10:00     12:10:00           MM  02:00:00    2,00
+3       FP    307                         - Changement du demi coussinet du palier B suite vibration élevée du ventilateur C07;        Ventilateur C07    2019-03-31  2019-03-31       15:00:00     17:30:00           MM  02:30:00    2,50
+4       FP    307                                     - Glissement arrêt programmé : Changement du palier B du ventilateur C07;        Ventilateur C07    2019-04-02  2019-04-02       17:00:00     17:30:00           MM  00:30:00    0,50
+5       FP    307                                                      - Déclenchement du ventilateur C07 par vibration élevée;        Ventilateur C07    2019-04-09  2019-04-09       10:25:00     10:40:00           MM  00:15:00    0,25
+6       FP    307                                                      - Arrêt programmé pour travaux d'entretien et nettoyage;        Ventilateur C07    2019-04-10  2019-04-10       08:00:00     16:25:00    PROGRAMME  08:25:00    8,42
+7       FP    307                                                                         - Sablage des ventilateurs C07 & C08;  Ventilateur C07 & C08    2019-05-03  2019-05-03       15:30:00     17:40:00           MM  02:10:00    2,17
+8       FP    307             - Réglage serrage de la vis d'appui sur coussinet du palier B suite vibration du ventilateur C07;        ventilateur C07    2019-05-09  2019-05-09       11:25:00     14:00:00           MM  02:35:00    2,58
+9       FP    307                                                             - Manque de la vapeur BP à partir de la centrale;        ventilateur C07    2019-05-10  2019-05-10       07:00:00     09:55:00      EXTERNE  02:55:00    2,92
+10      FP    307  - Glissement AP : Appoint d'huile suite déclenchement du ventilateur C08 par température élecée du palier A;        Ventilateur C08    2019-06-12  2019-06-12       19:40:00     21:20:00           MM  01:40:00    1,67
+11      FP    307                                         - Déclenchement du ventilateur C07 par température haute du palier B;        Ventilateur C07    2019-10-25  2019-10-25       09:15:00     10:30:00           MM  01:15:00    1,25
+12      FP    307           - Remise en état du palier B et soudage fissures puis équilibrage de la turbine du ventilateur C07;        Ventilateur C07    2019-11-03  2019-11-04       09:20:00     07:00:00           MM  21:40:00   21,67
+13      FP    307                                 - Remise en état du palier B et équilibrage de la turbine du ventilateur C07;        Ventilateur C07    2019-11-04  2019-11-04       07:00:00     19:20:00           MM  12:20:00   12,33
+14      FP    307                                                        - Glissement AP : Contrôle turbine du ventilateur C07;        Ventilateur C07    2019-11-14  2019-11-14       19:00:00     19:30:00           MM  00:30:00    0,50
+15      FP    307                                    - Glissement AP : Décoincement du volet au refoulement du ventilateur C07;        Ventilateur C07    2019-11-14  2019-11-14       19:30:00     22:00:00           MM  02:30:00    2,50
+16      FP    307                                                            - Soudage fissures sur turbine du ventilateur C07;        Ventilateur C07    2019-11-15  2019-11-15       10:40:00     18:30:00           MM  07:50:00    7,83
+17      FP    307                                                            - Soudage fissures sur turbine du ventilateur C07;        Ventilateur C07    2019-11-16  2019-11-16       14:45:00     21:10:00           MM  06:25:00    6,42
+18      FP    307                                                           - Changement palier B endommagé du ventilateur C07;        Ventilateur C07    2019-12-14  2019-12-14       10:55:00     00:00:00           MM  13:05:00   13,08
+19      FP    307                              - Changement moteur de la pompe de lubrification du palier B du ventilateur C07;        Ventilateur C07    2019-12-15  2019-12-15       00:00:00     01:20:00        ME/MR  01:20:00    1,33
+20      FP    307                                            - Appoint d'huile sur palier B suite vibration du ventilateur C07;        Ventilateur C07    2019-12-15  2019-12-15       07:00:00     07:55:00           MM  00:55:00    0,92
+21      FP    307                               - Entretien et appoint d'huile sur palier B suite vibration du ventilateur C07;        Ventilateur C07    2019-12-16  2019-12-16       09:25:00     15:20:00           MM  05:55:00    5,92
+22      FP    307                                                - Déclenchement du ventilateur C07 par vibration du palier B ;        Ventilateur C07    2019-12-21  2019-12-21       07:00:00     15:30:00           MM  08:30:00    8,50
