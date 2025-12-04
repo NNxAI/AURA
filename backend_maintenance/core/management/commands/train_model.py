@@ -4,8 +4,8 @@ import joblib
 import numpy as np
 from django.core.management.base import BaseCommand
 from django.conf import settings
-from core.models import SensorData, FailureEvent
 from core.models import SensorData, FailureEvent, NewFailureEvent
+from core.utils.data_cleaning import SensorDataCleaner, StratifiedTemporalSplitter
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, LabelEncoder
@@ -15,17 +15,24 @@ class Command(BaseCommand):
     help = 'Entraînement OPTIMISÉ (Focus MM + Drift Detection + Split Intelligent)'
 
     def handle(self, *args, **options):
-        self.stdout.write(self.style.SUCCESS('>>> Démarrage du pipeline IA AURA (Optimized)...'))
+        self.stdout.write(self.style.SUCCESS('>>> Démarrage du pipeline IA AURA (Stratified Temporal Split)...'))
 
+        # ✅ TOUS LES CAPTEURS DISPONIBLES (à partir d'avril 2019, ligne ~50k)
         base_cols = [
-            'current_intensity', 'temperature_motor', 'vibration_motor',
-            'temperature_opposite', 'vibration_opposite', 'opening_flaps'
+            'current_intensity',      # ✅ Disponible dès mars 2019
+            'temperature_motor',      # ✅ Disponible dès mars 2019
+            'temperature_opposite',   # ✅ Disponible à partir d'avril 2019
+            'vibration_motor',        # ✅ Disponible à partir d'avril 2019
+            'vibration_opposite',     # ✅ Disponible à partir d'avril 2019
+            'opening_flaps',          # ✅ Disponible à partir d'avril 2019
         ]
+        
+        self.stdout.write(self.style.SUCCESS(f'✅ Mode données complètes : {len(base_cols)}/6 capteurs disponibles'))
 
         # ====================================================
-        # 1. CHARGEMENT
+        # 1. CHARGEMENT & NETTOYAGE
         # ====================================================
-        self.stdout.write('1. Chargement des données...')
+        self.stdout.write('\n📦 1. Chargement et nettoyage des données...')
         qs = SensorData.objects.all().values('timestamp', *base_cols)
         df = pd.DataFrame(list(qs))
 
@@ -36,14 +43,22 @@ class Command(BaseCommand):
         df['timestamp'] = pd.to_datetime(df['timestamp'])
         df = df.sort_values('timestamp')
         
+        # 🔥 NOUVEAU: Nettoyage strict
+        cleaner = SensorDataCleaner(verbose=True)
+        df = cleaner.clean_sensor_data(df)
+        
+        if df.empty:
+            self.stdout.write(self.style.ERROR('Aucune donnée après nettoyage.'))
+            return
+        
         # ====================================================
         # 2. FEATURE ENGINEERING AVANCÉ (DRIFT)
         # ====================================================
-        self.stdout.write('2. Calcul du "Drift" (Dérive)...')
+        self.stdout.write('⚙️  2. Calcul du "Drift" (Dérive)...')
         
-		# Court terme (ex: 1 heure si 1 point = 10min)
+        # Court terme (ex: 1 heure si 1 point = 10min)
         SHORT_WINDOW = 6 
-		# Long terme (ex: 24 heures si 1 point = 10min)
+        # Long terme (ex: 24 heures si 1 point = 10min)
         LONG_WINDOW = 144
         
         final_features = [] + base_cols
@@ -72,16 +87,17 @@ class Command(BaseCommand):
         # ====================================================
         # 3. ÉTIQUETAGE (FOCUS SUR MM UNIQUEMENT)
         # ====================================================
+        self.stdout.write('🏷️  3. Étiquetage des pannes...')
         df['status'] = 'NORMAL' 
         # ON NE PREND QUE LES PANNES MÉCANIQUES (MM)
-        # On ignore PROGRAMME, etc.
+        # On ignore PROGRAMME, etc. (déjà filtré lors de l'ingestion)
         failures = FailureEvent.objects.filter(failure_type__in=['MM'])
         
         NewFailureEvents = NewFailureEvent.objects.filter(failure_type__in=['MM'])
 
         all_failures = list(failures) + list(NewFailureEvents)
-        self.stdout.write(f"   -> {len(failures)} pannes historiques (Excel).")
-        self.stdout.write(f"   -> {len(NewFailureEvents)} nouvelles pannes signalées (Retraining).")
+        self.stdout.write(f"   → {len(failures)} pannes historiques (Excel)")
+        self.stdout.write(f"   → {len(NewFailureEvents)} nouvelles pannes signalées (Retraining)")
 
         PREDICTION_WINDOW = pd.Timedelta(hours=24)
 
@@ -96,79 +112,42 @@ class Command(BaseCommand):
             df.loc[mask_danger, 'status'] = 'MM'
             count_mm += 1
 
-        self.stdout.write(f"   -> {count_mm} pannes MM balisées.")
+        self.stdout.write(f"   → {count_mm} pannes MM balisées")
 
         # Get sensor data time range for reference
         sensor_min_time = df['timestamp'].min()
         sensor_max_time = df['timestamp'].max()
-        self.stdout.write(f"   -> Données capteurs: {sensor_min_time} → {sensor_max_time}")
+        self.stdout.write(f"   → Données capteurs: {sensor_min_time} → {sensor_max_time}\n")
 
         # ====================================================
-        # 4. SPLIT INTELLIGENT (Trouve une panne AVEC données capteurs)
+        # 4. SPLIT STRATIFIÉ TEMPOREL
         # ====================================================
-        # Get all MM failures ordered by time (most recent first)
-        all_failures = FailureEvent.objects.filter(
-            failure_type__in=['MM', 'MECANIQUE']
-        ).order_by('-start_time')
+        self.stdout.write('✂️  4. Split Stratifié Temporel (Stratified Temporal Split)...')
         
-        split_method = "CLASSIC"
-        target_failure = None
-
-        # Find the LAST failure that has corresponding sensor data
-        for failure in all_failures:
-            # Check if this failure's time range overlaps with sensor data
-            failure_start = failure.start_time
-            cutoff_candidate = failure_start - pd.Timedelta(days=2)
-            
-            # We need sensor data AFTER the cutoff (to have a test set)
-            # AND sensor data that covers the 24h before failure (to have MM labels)
-            danger_zone_start = failure_start - pd.Timedelta(hours=24)
-            
-            has_test_data = df[df['timestamp'] >= cutoff_candidate].shape[0] > 50
-            has_mm_data = df[(df['timestamp'] >= danger_zone_start) & (df['timestamp'] <= failure_start)].shape[0] > 0
-            
-            if has_test_data and has_mm_data:
-                target_failure = failure
-                self.stdout.write(self.style.SUCCESS(f"🎯 Panne cible trouvée : {failure_start}"))
-                break
-            else:
-                self.stdout.write(f"   ⏭️  Panne {failure_start} ignorée (pas de données capteurs correspondantes)")
-
-        if target_failure:
-            cutoff_date = target_failure.start_time - pd.Timedelta(days=2)
-            
-            train_df = df[df['timestamp'] < cutoff_date]
-            test_df = df[df['timestamp'] >= cutoff_date]
-            
-            mm_in_test = len(test_df[test_df['status'] == 'MM'])
-            mm_in_train = len(train_df[train_df['status'] == 'MM'])
-            
-            if mm_in_test > 0:
-                split_method = "SMART"
-                self.stdout.write(f"   -> MM in train: {mm_in_train} | MM in test: {mm_in_test}")
-            else:
-                self.stdout.write(self.style.WARNING(f"⚠️ Pas de MM dans le test set malgré la panne."))
-
-        if split_method == "CLASSIC":
-            self.stdout.write(self.style.WARNING("⚠️ Aucune panne avec données capteurs. Utilisation du découpage 80/20."))
-            split_index = int(len(df) * 0.80)
-            train_df = df.iloc[:split_index]
-            test_df = df.iloc[split_index:]
-            cutoff_date = test_df['timestamp'].min()
-            
-            mm_train = len(train_df[train_df['status'] == 'MM'])
-            mm_test = len(test_df[test_df['status'] == 'MM'])
-            self.stdout.write(f"   -> MM in train: {mm_train} | MM in test: {mm_test}")
-
-        self.stdout.write(f"✂️  COUPURE : {cutoff_date}")
-        self.stdout.write(f"   -> Train : {len(train_df)} | Test : {len(test_df)}")
-
-        # Sauvegarde date coupure
+        splitter = StratifiedTemporalSplitter(
+            train_ratio=0.75,
+            early_portion=0.05,   # 5% du début
+            middle_portion=0.10,  # 10% du milieu
+            random_state=42,
+            verbose=True
+        )
+        
+        train_df, test_df = splitter.split(df)
+        
+        # Sauvegarde de la date de coupure (timestamp min du test set)
+        cutoff_date = test_df['timestamp'].min()
         cutoff_path = os.path.join(settings.BASE_DIR, 'core/ml_models/cutoff_date.txt')
         if not os.path.exists(os.path.dirname(cutoff_path)):
             os.makedirs(os.path.dirname(cutoff_path))
         with open(cutoff_path, 'w') as f:
             f.write(str(cutoff_date))
+        
+        self.stdout.write(f"📅 Date de coupure: {cutoff_date}")
+        
+        # Statistiques sur les classes
+        mm_train = len(train_df[train_df['status'] == 'MM'])
+        mm_test = len(test_df[test_df['status'] == 'MM'])
+        self.stdout.write(f"   → MM in train: {mm_train} | MM in test: {mm_test}\n")
 
         X_train = train_df[final_features]
         y_train = train_df['status']
@@ -176,9 +155,9 @@ class Command(BaseCommand):
         y_test = test_df['status']
 
         # ====================================================
-        # 5. ENCODAGE ET SCALING (C'est ici que tu avais l'erreur)
+        # 5. ENCODAGE ET SCALING
         # ====================================================
-        self.stdout.write('5. Encodage et Normalisation...')
+        self.stdout.write('🔧 5. Encodage et Normalisation...')
         
         le = LabelEncoder()
         # On fit sur tout le dataset pour connaitre toutes les classes possibles
@@ -197,7 +176,7 @@ class Command(BaseCommand):
         # ====================================================
         # 6. ENTRAINEMENT
         # ====================================================
-        self.stdout.write('6. Entraînement du modèle...')
+        self.stdout.write('🤖 6. Entraînement du modèle Random Forest...')
         model = RandomForestClassifier(
             n_estimators=100, 
             random_state=42,
@@ -206,22 +185,23 @@ class Command(BaseCommand):
         )
         model.fit(X_train_scaled, y_train_enc)
 
-        # Rapport (Optionnel, dans un try/except pour ne pas bloquer)
+        # Rapport
         if len(X_test_scaled) > 0:
             try:
                 predictions = model.predict(X_test_scaled)
+                self.stdout.write('\n📊 Classification Report:')
                 print(classification_report(
                     y_test_enc, 
                     predictions, 
                     target_names=le.classes_, 
                     labels=range(len(le.classes_)),
-                    zero_division=0  # Suppress warnings for missing classes
+                    zero_division=0
                 ))
             except Exception as e:
                 self.stdout.write(f"Info: Pas de rapport détaillé ({e})")
 
         # Sauvegarde
-        self.stdout.write(self.style.SUCCESS('>>> SAUVEGARDE...'))
+        self.stdout.write(self.style.SUCCESS('\n💾 Sauvegarde des modèles...'))
         models_dir = os.path.join(settings.BASE_DIR, 'core/ml_models')
         joblib.dump(model, os.path.join(models_dir, 'model.pkl'))
         joblib.dump(scaler, os.path.join(models_dir, 'aura_scaler.pkl'))
@@ -229,4 +209,8 @@ class Command(BaseCommand):
         # IMPORTANT: On sauvegarde la nouvelle liste de features
         joblib.dump(final_features, os.path.join(models_dir, 'aura_features_list.pkl'))
         
-        self.stdout.write(self.style.SUCCESS('✅ TERMINÉ.'))
+        self.stdout.write(self.style.SUCCESS('\n✅ TERMINÉ - Pipeline avec Stratified Temporal Split'))
+        self.stdout.write(f'   📁 Modèles sauvegardés dans: {models_dir}')
+        self.stdout.write(f'   📈 Features: {len(final_features)} (avec drift)')
+        self.stdout.write(f'   🎯 Méthode: Stratified Temporal Split (5% début + 10% milieu + aléatoire)')
+        self.stdout.write(f'   🔢 Train: {len(train_df):,} | Test: {len(test_df):,}\n')
