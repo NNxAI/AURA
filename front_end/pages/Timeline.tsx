@@ -96,6 +96,12 @@ const Timeline = () => {
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  
+  // Timeline slider states
+  const [historicalCache, setHistoricalCache] = useState<ExtendedSensorData[]>([]);
+  const [sliderPosition, setSliderPosition] = useState<number>(100); // 0-100, where 100 is live
+  const [isHistoricalMode, setIsHistoricalMode] = useState<boolean>(false);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
 
   // Set active tab based on URL parameter
   useEffect(() => {
@@ -108,6 +114,77 @@ const Timeline = () => {
       setActiveTab('electrical');
     }
   }, [searchParams]);
+
+  // Load historical data into cache
+  useEffect(() => {
+    const loadHistoricalData = async () => {
+      try {
+        const histData = await getSensorData(240); // Get 4 hours of history
+        const transformed: ExtendedSensorData[] = histData.map((item: any) => ({
+          timestamp: new Date(item.timestamp).getTime(),
+          relativeTime: 0,
+          VI_4002: item.vibration_motor || 0,
+          VI_4003: item.vibration_opposite || 0,
+          SI_4002: item.speed || 0,
+          FY_4002: item.damper_opening || 0,
+          PI_4002: item.temperature_opposite || 0,
+          LT_4002: item.level || 0,
+          II_4002: item.current_intensity || 0,
+          TI_4002: item.temperature_motor || 0,
+          prediction: item.prediction || 0,
+        }));
+        setHistoricalCache(transformed);
+      } catch (err) {
+        console.error('Failed to load historical data:', err);
+      }
+    };
+    loadHistoricalData();
+  }, []);
+
+  // Handle slider change
+  const handleSliderChange = (newPosition: number) => {
+    setSliderPosition(newPosition);
+    if (newPosition < 100) {
+      setIsHistoricalMode(true);
+      setIsPaused(true);
+    } else {
+      setIsHistoricalMode(false);
+      setIsPaused(false);
+    }
+  };
+
+  // Calculate data to display based on slider position
+  const getDisplayDataForSlider = (): ExtendedSensorData[] => {
+    if (sliderPosition >= 100) {
+      return isPaused ? frozenData : data;
+    }
+    
+    const allData = [...historicalCache, ...data];
+    if (allData.length === 0) return [];
+    
+    // Map slider position to data index
+    const dataIndex = Math.floor((sliderPosition / 100) * allData.length);
+    const startIndex = Math.max(0, dataIndex - 50);
+    const endIndex = Math.min(allData.length, dataIndex + 1);
+    
+    return allData.slice(startIndex, endIndex);
+  };
+
+  // Get timestamp for current slider position
+  const getSliderTimestamp = (): string => {
+    const displayData = getDisplayDataForSlider();
+    if (displayData.length === 0) return 'Now';
+    const lastPoint = displayData[displayData.length - 1];
+    if (!lastPoint) return 'Now';
+    
+    const diff = Date.now() - lastPoint.timestamp;
+    const minutes = Math.floor(diff / 60000);
+    if (minutes === 0) return 'Now';
+    if (minutes < 60) return `${minutes}min ago`;
+    const hours = Math.floor(minutes / 60);
+    const remainingMins = minutes % 60;
+    return `${hours}h ${remainingMins}min ago`;
+  };
 
   // Fetch real sensor data from backend
   const fetchRealData = async () => {
@@ -290,8 +367,8 @@ const Timeline = () => {
     }
   }, [isPaused]);
 
-  // Display data: frozen when paused, live when active
-  const displayData = isPaused ? frozenData : data;
+  // Display data: slider position > frozen when paused > live when active
+  const displayData = isHistoricalMode ? getDisplayDataForSlider() : (isPaused ? frozenData : data);
 
   // Get latest status for Zone A
   const latest = data.length > 0 ? data[data.length - 1] : null;
@@ -962,7 +1039,7 @@ const Timeline = () => {
                 <TrendingUp size={20} className="text-white" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Monitoring Live</h3>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Dashboard</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C07</p>
               </div>
             </div>
@@ -1065,6 +1142,29 @@ const Timeline = () => {
           </div>
         )}
       </div>
+
+      {/* Timeline Scroll */}
+      <div 
+        className="mt-4 overflow-x-auto"
+        onScroll={(e) => {
+          const target = e.currentTarget;
+          const scrollPercentage = (target.scrollLeft / (target.scrollWidth - target.clientWidth)) * 100;
+          handleSliderChange(100 - scrollPercentage);
+        }}
+      >
+        <div style={{ width: '400%', height: '8px', background: 'linear-gradient(to right, #a855f7, #22c55e)' }} />
+      </div>
+      
+      {isHistoricalMode && (
+        <div className="mt-2 text-center">
+          <button
+            onClick={() => handleSliderChange(100)}
+            className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+          >
+            {getSliderTimestamp()} • Click to return live
+          </button>
+        </div>
+      )}
 
     </div>
   );
