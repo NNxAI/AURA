@@ -318,23 +318,27 @@ def prepare_features(input_data):
 class NewFailureEventViewSet(viewsets.ModelViewSet):
     queryset = NewFailureEvent.objects.all().order_by('-created_at')
     serializer_class = NewFailureEventSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
 
 class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
 class SensorDataViewSet(viewsets.ModelViewSet):
     queryset = SensorData.objects.all().order_by('-timestamp')
     serializer_class = SensorDataSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
     
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -549,7 +553,7 @@ def predict_status_api(request):
                 
                 try:
                     Alert.objects.create(
-                        asset_id="Ventilateur C-07",
+                        asset_id="Ventilateur C07",
                         temperature=data['temperature_motor'],
                         vibration=data['vibration_motor'],
                         severity='Critical' if (confidence > 80 or forced_anomaly) else 'Warning',

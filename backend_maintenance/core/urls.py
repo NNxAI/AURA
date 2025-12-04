@@ -13,10 +13,11 @@ from .views import (
 )
 
 router = DefaultRouter()
-router.register(r'personnel', PersonnelViewSet)
-router.register(r'failures', NewFailureEventViewSet)
-router.register(r'alerts', AlertViewSet)
+router.register(r'personnel', PersonnelViewSet, basename='maintenancepersonnel')
+router.register(r'failures', NewFailureEventViewSet, basename='newfailureevent')
+router.register(r'alerts', AlertViewSet, basename='alert')
 router.register(r'sensors', SensorDataViewSet, basename='sensors')
+
 urlpatterns = [
     # L'IA qui prédit
     path('predict/', predict_status_api, name='predict'),
@@ -32,4 +33,4 @@ urlpatterns = [
 
     # Routes Équipe (incluses via le routeur)
     path('', include(router.urls)),
-] + router.urls
+]

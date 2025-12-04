@@ -232,6 +232,10 @@ const AssistantWidget = () => {
 
       {/* Launcher Button - "Make it Pop" */}
       <div className="relative pointer-events-auto group">
+        {/* Pulsing glow effect */}
+        {!isOpen && (
+          <div className="absolute inset-0 rounded-full bg-ocp-green opacity-40 animate-ping"></div>
+        )}
         {/* Notification Badge (Red Dot) */}
         {hasAlert && !isOpen && (
           <div className="absolute -top-1 -right-1 z-20">
@@ -245,30 +249,31 @@ const AssistantWidget = () => {
         <button
           onClick={toggleChat}
           className={`
-            h-14 w-14 md:h-16 md:w-16 
-            rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.4)]
+            h-16 w-16 md:h-20 md:w-20 
+            rounded-full shadow-[0_12px_40px_rgba(5,150,105,0.5)]
             flex items-center justify-center 
             transition-all duration-300 
             hover:scale-110 active:scale-95
+            ring-4 ring-ocp-green/20 hover:ring-ocp-green/40
             ${hasAlert && !isOpen
-              ? 'bg-red-600 hover:bg-red-700 animate-pulse-slow'
-              : 'bg-ocp-green hover:bg-green-700'
+              ? 'bg-red-600 hover:bg-red-700 animate-pulse-slow shadow-[0_12px_40px_rgba(220,38,38,0.6)] ring-red-600/30'
+              : 'bg-gradient-to-br from-ocp-green to-green-600 hover:from-green-600 hover:to-green-700'
             }
           `}
         >
           {isOpen ? (
-            <X size={28} className="text-white" />
+            <X size={32} className="text-white" />
           ) : (
-            <Bot size={32} className="text-white" />
+            <Bot size={36} className="text-white drop-shadow-lg" />
           )}
         </button>
 
         {/* Tooltip/Label on hover */}
         {!isOpen && (
-          <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-white dark:bg-gray-800 px-3 py-1.5 rounded-lg shadow-lg text-sm font-bold text-gray-700 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
-            AI Assistant
+          <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-ocp-green px-4 py-2 rounded-lg shadow-xl text-sm font-bold text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+            💬 AI Assistant - Click to Chat!
             {/* Arrow */}
-            <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-white dark:bg-gray-800 rotate-45"></div>
+            <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-ocp-green rotate-45"></div>
           </div>
         )}
       </div>

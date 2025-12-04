@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
-import Overview from './pages/Overview';
 import Timeline from './pages/Timeline';
 import Alerts from './pages/Alerts';
 import HumanResources from './pages/HumanResources';
-import Settings from './pages/Settings';
+import BreakdownHistory from './pages/BreakdownHistory';
 import Guide from './pages/Guide';
 import AssistantWidget from './components/AssistantWidget';
-import { Sun, Moon, Menu, FileText, Loader2, ChevronDown, Download } from 'lucide-react';
+import { Sun, Moon, Menu, FileText, Loader2 } from 'lucide-react';
 import { generatePDFReport } from './utils/pdfGenerator';
 import { TRANSLATIONS } from './constants';
 import { Language } from './types';
@@ -18,10 +17,7 @@ const AppContent = () => {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [showReportMenu, setShowReportMenu] = useState(false);
-  const [language, setLanguage] = useState<Language>('en');
-  
-  const reportMenuRef = useRef<HTMLDivElement>(null);
+  const language: Language = 'fr'; // Fixed to French
 
   useEffect(() => {
     if (darkMode) {
@@ -31,18 +27,7 @@ const AppContent = () => {
     }
   }, [darkMode]);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (reportMenuRef.current && !reportMenuRef.current.contains(event.target as Node)) {
-        setShowReportMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const handleGenerateReport = async (reportLanguage: Language) => {
-    setShowReportMenu(false);
+  const handleGenerateReport = async () => {
     setIsGenerating(true);
     
     try {
@@ -62,7 +47,7 @@ const AppContent = () => {
       };
       
       // Générer le PDF avec le même design mais les données réelles
-      await generatePDFReport(alertData, reportLanguage);
+      await generatePDFReport(alertData, 'fr');
       
     } catch (error) {
       console.error('Failed to generate report:', error);
@@ -113,57 +98,27 @@ const AppContent = () => {
              {/* Right: Controls Group */}
              <div className="flex items-center gap-3 ml-auto">
                
-               {/* Generate Report Dropdown */}
-               <div className="relative" ref={reportMenuRef}>
-                 <button 
-                   onClick={() => !isGenerating && setShowReportMenu(!showReportMenu)}
-                   disabled={isGenerating}
-                   className={`
-                     flex items-center gap-2 bg-ocp-green hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition-all font-medium text-sm whitespace-nowrap w-full justify-between
-                     ${isGenerating ? 'opacity-80 cursor-wait' : ''}
-                   `}
-                 >
-                   {isGenerating ? (
-                     <>
-                       <div className="flex items-center gap-2">
-                         <Loader2 size={18} className="animate-spin" />
-                         <span className="hidden sm:inline">Generating...</span>
-                       </div>
-                     </>
-                   ) : (
-                     <>
-                       <div className="flex items-center gap-2">
-                         <FileText size={18} />
-                         <span className="hidden sm:inline">{t.actions.generateReport}</span>
-                       </div>
-                       <ChevronDown size={16} className={`transition-transform duration-200 ${showReportMenu ? 'rotate-180' : ''}`} />
-                     </>
-                   )}
-                 </button>
-
-                 {/* Dropdown Menu - Changed width to w-full to match parent button */}
-                 {showReportMenu && (
-                   <div className="absolute right-0 top-full mt-2 w-full bg-white dark:bg-ocp-cardDark border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-50 overflow-hidden animate-scale-in origin-top-right">
-                     <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-700">
-                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Language</span>
-                     </div>
-                     
-                     <button 
-                       onClick={() => handleGenerateReport('en')}
-                       className="w-full text-left px-4 py-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
-                     >
-                       <span className="text-lg">🇺🇸</span> English
-                     </button>
-                     
-                     <button 
-                       onClick={() => handleGenerateReport('fr')}
-                       className="w-full text-left px-4 py-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
-                     >
-                       <span className="text-lg">🇫🇷</span> Français
-                     </button>
-                   </div>
+               {/* Generate Report Button */}
+               <button 
+                 onClick={handleGenerateReport}
+                 disabled={isGenerating}
+                 className={`
+                   flex items-center gap-2 bg-ocp-green hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition-all font-medium text-sm whitespace-nowrap
+                   ${isGenerating ? 'opacity-80 cursor-wait' : ''}
+                 `}
+               >
+                 {isGenerating ? (
+                   <>
+                     <Loader2 size={18} className="animate-spin" />
+                     <span className="hidden sm:inline">{t.app.generating}</span>
+                   </>
+                 ) : (
+                   <>
+                     <FileText size={18} />
+                     <span className="hidden sm:inline">{t.actions.generateReport}</span>
+                   </>
                  )}
-               </div>
+               </button>
 
                {/* Theme Toggle */}
                <button 
@@ -179,11 +134,11 @@ const AppContent = () => {
           {/* Page Routes */}
           <div className="flex-1 w-full">
             <Routes>
-              <Route path="/" element={<Overview />} />
-              <Route path="/timeline" element={<Timeline />} />
-              <Route path="/alerts" element={<Alerts />} />
-              <Route path="/hr" element={<HumanResources />} />
-              <Route path="/settings" element={<Settings language={language} setLanguage={setLanguage} />} />
+              <Route path="/" element={<Timeline language={language} />} />
+              <Route path="/timeline" element={<Timeline language={language} />} />
+              <Route path="/alerts" element={<Alerts language={language} />} />
+              <Route path="/hr" element={<HumanResources language={language} />} />
+              <Route path="/breakdown-history" element={<BreakdownHistory />} />
               <Route path="/guide" element={<Guide language={language} />} />
             </Routes>
           </div>
@@ -195,11 +150,11 @@ const AppContent = () => {
               {/* Left: Product Identity */}
               <div className="text-slate-500 dark:text-slate-400 text-center lg:text-left">
                 <span className="whitespace-nowrap">
-                  &copy; 2025 <span className="font-black text-slate-700 dark:text-slate-200 tracking-wide">AURA</span>
+                  {t.footer.copyright} <span className="font-black text-slate-700 dark:text-slate-200 tracking-wide">AURA</span>
                 </span>
                 <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-600">|</span>
                 <span className="font-medium block sm:inline mt-1 sm:mt-0">
-                  Anomaly Understanding & Risk Assessment
+                  {t.footer.tagline}
                 </span>
               </div>
 
@@ -209,12 +164,12 @@ const AppContent = () => {
                 {/* Tech Stack Tag */}
                 <div className="flex items-center gap-1.5 text-slate-400 dark:text-slate-500">
                   <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
-                  <span>Powered by Predictive AI</span>
+                  <span>{t.footer.poweredBy}</span>
                 </div>
 
                 {/* Team Badge */}
                 <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm">
-                  <span className="text-slate-500 dark:text-slate-400">Built by</span>
+                  <span className="text-slate-500 dark:text-slate-400">{t.footer.builtBy}</span>
                   <span className="font-black text-transparent bg-clip-text bg-gradient-to-r from-[#db2777] to-[#9d174d] tracking-tight">
                     NNxAI
                   </span>

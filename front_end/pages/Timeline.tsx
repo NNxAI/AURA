@@ -3,7 +3,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Chart } from 'react-chartjs-2';
 import { SensorData } from '../types';
-import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind, FileText, TrendingUp, History, Play, Pause, Radio, Smile, Moon } from 'lucide-react';
+import { Clock, Activity, Zap, Droplets, MapPin, AlertCircle, CheckCircle, Thermometer, Gauge, Wind, FileText, TrendingUp, History, Play, Pause, Radio, Smile, Moon, Fan, Cpu } from 'lucide-react';
 import { getSensorData } from '../utils/api';
 import {
   Chart as ChartJS,
@@ -20,6 +20,7 @@ import {
   ScriptableContext,
   ChartDataset
 } from 'chart.js';
+import annotationPlugin from 'chartjs-plugin-annotation';
 
 // Register ChartJS components
 ChartJS.register(
@@ -30,7 +31,8 @@ ChartJS.register(
   Title,
   Tooltip,
   Legend,
-  Filler
+  Filler,
+  annotationPlugin
 );
 
 // --- Zone Configuration ---
@@ -131,12 +133,12 @@ const Timeline = () => {
           VI_4002: item.vibration_motor || 0,
           VI_4003: item.vibration_opposite || (item.vibration_motor ? item.vibration_motor * 0.92 : 0), // Opposite side typically 8% lower
           SI_4002: 1450 + Math.random() * 20, // Mock speed (could be calculated)
-          FY_4002: item.damper_opening || (75 + Math.random() * 15),  // Damper opening % (0-100)
+          FY_4002: (item as any).damper_opening || (75 + Math.random() * 15),  // Damper opening % (0-100)
           PI_4002: item.temperature_opposite || (item.temperature_motor ? item.temperature_motor * 0.88 : 0), // Opposite side cooler
           LT_4002: 60 + Math.random() * 2,    // Mock level
           II_4002: item.current_intensity || 0,
           TI_4002: item.temperature_motor || 0,
-          prediction: isAnomaly ? 1 : 0
+          prediction: (isAnomaly ? 1 : 0) as 0 | 1
         };
       }).reverse(); // Reverse to show oldest first
       
@@ -192,19 +194,19 @@ const Timeline = () => {
                 VI_4002: sensorData.vibration_motor || 0,
                 VI_4003: sensorData.vibration_opposite || (sensorData.vibration_motor * 0.92),
                 SI_4002: 1450 + Math.random() * 20,
-                FY_4002: sensorData.damper_opening || (75 + Math.random() * 15),
+                FY_4002: (sensorData as any).damper_opening || (75 + Math.random() * 15),
                 PI_4002: sensorData.temperature_opposite || (sensorData.temperature_motor * 0.88),
                 LT_4002: 60 + Math.random() * 2,
                 II_4002: sensorData.current_intensity || 0,
                 TI_4002: sensorData.temperature_motor || 0,
-                prediction: isAnomaly ? 1 : 0
+                prediction: (isAnomaly ? 1 : 0) as 0 | 1
               };
               
               // Track alerts
               if (isAnomaly) {
                 setAlertHistory(prev => [{
                   timestamp,
-                  type: 'anomaly',
+                  type: 'anomaly' as const,
                   message: 'Anomalie détectée - Paramètres hors limites'
                 }, ...prev].slice(0, 10)); // Keep last 10 alerts
               }
@@ -396,20 +398,20 @@ const Timeline = () => {
   const getThresholdConfig = () => {
     if (activeTab === 'mechanical') {
       return {
-        value: 10.0,
-        label: 'Seuil Critique (10.0 mm/s)',
+        value: 6.0,
+        label: 'Seuil Critique (6.0 mm/s)',
         color: '#dc2626'
       };
     } else if (activeTab === 'process') {
       return {
-        value: 95,
-        label: 'Seuil Critique (95°C)',
+        value: 90,
+        label: 'Seuil Critique (90°C)',
         color: '#dc2626'
       };
     } else {
       return {
-        value: 40,
-        label: 'Seuil Critique (40A)',
+        value: 35,
+        label: 'Seuil Critique (35A)',
         color: '#dc2626'
       };
     }
@@ -447,7 +449,7 @@ const Timeline = () => {
           usePointStyle: true, 
           boxWidth: 10,
           padding: 15,
-          font: { family: 'Inter, sans-serif', size: 12, weight: '500' }
+          font: { family: 'Inter, sans-serif', size: 12, weight: 500 }
         }
       },
       tooltip: {
@@ -521,23 +523,27 @@ const Timeline = () => {
             label: {
               display: true,
               content: threshold.label,
-              position: 'end',
-              backgroundColor: 'rgba(220, 38, 38, 0.1)',
-              color: threshold.color,
+              position: 'start',
+              yAdjust: -10,
+              backgroundColor: 'rgba(220, 38, 38, 0.9)',
+              color: '#ffffff',
               font: {
                 size: 11,
                 weight: 'bold'
               },
-              padding: 4
+              padding: 6,
+              borderRadius: 4
             }
           },
-          dangerZone: {
-            type: 'box',
-            yMin: threshold.value,
-            yMax: activeTab === 'mechanical' ? 15 : activeTab === 'process' ? 120 : 50,
-            backgroundColor: 'rgba(220, 38, 38, 0.05)',
-            borderWidth: 0,
-          }
+          ...(isCritical && {
+            dangerZone: {
+              type: 'box',
+              yMin: threshold.value,
+              yMax: activeTab === 'mechanical' ? 12 : activeTab === 'process' ? 110 : 45,
+              backgroundColor: 'rgba(220, 38, 38, 0.08)',
+              borderWidth: 0,
+            }
+          })
         }
       }
     },
@@ -619,8 +625,8 @@ const Timeline = () => {
       </div>
       <div>
         <p className="text-xs text-gray-500 dark:text-gray-400 uppercase font-semibold tracking-wide">{title}</p>
-        <p className={`text-2xl font-bold ${isDanger ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>
-          {value} <span className="text-sm font-normal text-gray-400">{unit}</span>
+        <p className={`text-xl font-bold ${isDanger ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>
+          {value} <span className="text-xs font-normal text-gray-400">{unit}</span>
         </p>
       </div>
     </div>
@@ -661,49 +667,232 @@ const Timeline = () => {
   return (
     <div className="space-y-6 animate-fade-in pb-10">
       
-      {/* Top Action Bar - Professional Control Layout */}
-      <div className="flex items-center justify-between gap-4">
-        {/* Date Display - Left Side */}
-        <div className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-white/5 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
-          <Clock size={16} />
-          <span>{new Date().toLocaleDateString('fr-FR')}</span>
+      {/* 1. Equipment Information Header */}
+      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+        <div className="p-6">
+          {/* Header with aligned layout */}
+          <div className="flex items-start gap-6">
+            <div className="w-20 h-20 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg">
+              <Fan size={40} className="text-white" strokeWidth={2} />
+            </div>
+            <div className="flex-1">
+              <h1 className="text-2xl font-semibold text-slate-900 dark:text-white mb-4">
+                Ventilateur C07
+              </h1>
+              
+              {/* Equipment Details Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Unité */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Cpu size={16} className="text-slate-400" />
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Unité</p>
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">JFC V</p>
+            </div>
+
+            {/* Zone */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Wind size={16} className="text-slate-400" />
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Zone</p>
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">Section Lavage des Gaz</p>
+            </div>
+
+            {/* Fonction */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Activity size={16} className="text-slate-400" />
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Fonction</p>
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">Aspiration des gaz</p>
+            </div>
+
+            {/* Installation */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Clock size={16} className="text-slate-400" />
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Date Installation</p>
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">15 Mars 2018</p>
+            </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Analyse Détaillée des Capteurs */}
+      <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h3 className="font-semibold text-lg text-slate-900 dark:text-white">
+              Analyse Détaillée des Capteurs
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {new Date(contextData.timestamp).toLocaleString('fr-FR')}
+            </p>
+          </div>
+          {contextData.prediction === 1 && (
+            <span className="bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              Anomalie Détectée
+            </span>
+          )}
         </div>
         
-        {/* Control Column - Right Side (aligns with chart header controls below) */}
-        <div className="flex items-center gap-3">
-          {/* Live/Pause Toggle */}
-          <button
-            onClick={handleTogglePause}
-            className={`text-sm font-medium flex items-center gap-1 px-3 py-1.5 rounded-lg transition-all border min-w-[120px] justify-center ${
-              !isPaused
-                ? 'bg-gradient-to-r from-green-500 to-green-600 text-white border-green-600 shadow-sm'
-                : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 hover:text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800'
-            }`}
-          >
-            {!isPaused ? (
-              <>
-                <Radio size={14} className="animate-pulse" />
-                <span>EN DIRECT</span>
-              </>
-            ) : (
-              <>
-                <Play size={14} />
-                <span>REPRENDRE</span>
-              </>
-            )}
-          </button>
+        {/* AI Analysis Banner */}
+        <div className={`p-4 rounded-xl mb-6 border ${contextData.prediction === 1 ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50' : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-700/50'}`}>
+          <div className="flex items-start gap-3">
+            <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${contextData.prediction === 1 ? 'bg-red-100 dark:bg-red-900/40' : 'bg-green-100 dark:bg-green-800/50'}`}>
+              <svg className={`w-5 h-5 ${contextData.prediction === 1 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                {contextData.prediction === 1 ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                )}
+              </svg>
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+                {contextData.prediction === 1 ? 'Diagnostic IA: Anomalie' : 'Diagnostic IA: Fonctionnement Normal'}
+              </p>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                {contextData.prediction === 1 
+                  ? "Les paramètres dépassent les seuils critiques. Une inspection immédiate est recommandée pour éviter une défaillance." 
+                  : "Tous les paramètres sont dans les plages acceptables. Le système fonctionne de manière optimale."}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Sensors Grid */}
+        <div className="space-y-4">
+          <h4 className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-3">
+            Paramètres des Capteurs
+          </h4>
           
-          <button
-            onClick={handleTogglePause}
-            className={`text-sm font-medium flex items-center gap-1 px-3 py-1.5 rounded-lg transition-all border min-w-[100px] justify-center ${
-              isPaused
-                ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-orange-600 shadow-sm'
-                : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 hover:text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800'
-            }`}
-          >
-            <Pause size={14} />
-            <span>PAUSE</span>
-          </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {/* Vibration Moteur */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-purple-50 dark:bg-purple-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Vibration Moteur</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.VI_4002.toFixed(2)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">mm/s</span>
+              </p>
+              {contextData.VI_4002 > 6.0 && (
+                <span className="absolute top-3 right-3 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+              )}
+            </div>
+
+            {/* Vibration Opposé */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-purple-50 dark:bg-purple-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Vibration Opposé</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.SI_4002.toFixed(2)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">mm/s</span>
+              </p>
+            </div>
+
+            {/* Température Moteur */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-orange-600 dark:text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Température Moteur</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.TI_4002.toFixed(1)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">°C</span>
+              </p>
+              {contextData.TI_4002 > 90 && (
+                <span className="absolute top-3 right-3 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+              )}
+            </div>
+
+            {/* Température Opposé */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-orange-600 dark:text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Température Opposé</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.PI_4002.toFixed(1)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">°C</span>
+              </p>
+            </div>
+
+            {/* Ampérage */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Ampérage Moteur</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.II_4002.toFixed(1)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">A</span>
+              </p>
+              {contextData.II_4002 > 35 && (
+                <span className="absolute top-3 right-3 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+              )}
+            </div>
+
+            {/* Ouverture Volets */}
+            <div className="relative p-4 bg-white dark:bg-slate-800 rounded-xl hover:shadow-lg transition-all duration-200 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">Ouverture Volets</p>
+                </div>
+              </div>
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+                {contextData.FY_4002.toFixed(0)}
+                <span className="text-sm font-normal text-slate-600 dark:text-slate-400 ml-1">%</span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -718,82 +907,100 @@ const Timeline = () => {
       )}
 
       {/* Status Banner - Compact Notification */}
-      <div className={`flex items-center justify-between gap-4 px-4 py-3 rounded border-l-4 ${
-        isCritical 
-          ? 'bg-red-50 dark:bg-red-900/10 border-red-500' 
-          : 'bg-green-50 dark:bg-green-900/10 border-green-500'
-      }`}>
-        <div className="flex items-center gap-3 flex-1 min-w-0">
-          {isCritical ? (
+      {isCritical && (
+        <div className="flex items-center justify-between gap-4 px-4 py-3 rounded border-l-4 bg-red-50 dark:bg-red-900/10 border-red-500">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <AlertCircle size={18} className="text-red-600 dark:text-red-400 flex-shrink-0" />
-          ) : (
-            <CheckCircle size={18} className="text-green-600 dark:text-green-400 flex-shrink-0" />
-          )}
-          
-          <div className="flex items-center gap-2 flex-wrap text-sm min-w-0">
-            <span className={`font-semibold ${isCritical ? 'text-red-900 dark:text-red-300' : 'text-green-900 dark:text-green-300'}`}>
-              {isCritical ? 'Anomalie' : 'Normal'}
-            </span>
             
-            {isCritical ? (
-              <>
-                <span className="text-gray-400">:</span>
-                {latest.VI_4002 > 6 && (
-                  <>
-                    <span className="text-gray-700 dark:text-gray-300">
-                      Vibration <strong className="text-red-700 dark:text-red-400">{latest.VI_4002.toFixed(1)} mm/s</strong>
-                    </span>
-                    <span className="text-gray-400">•</span>
-                    <span className="text-xs text-gray-500">seuil dépassé de {(latest.VI_4002 - 6).toFixed(1)}</span>
-                  </>
-                )}
-                {latest.TI_4002 > 90 && (
-                  <>
-                    {latest.VI_4002 > 6 && <span className="text-gray-400">•</span>}
-                    <span className="text-gray-700 dark:text-gray-300">
-                      Température <strong className="text-red-700 dark:text-red-400">{latest.TI_4002.toFixed(1)}°C</strong>
-                    </span>
-                    <span className="text-gray-400">•</span>
-                    <span className="text-xs text-gray-500">+{(latest.TI_4002 - 90).toFixed(1)}°C</span>
-                  </>
-                )}
-                {latest.II_4002 > 35 && (
-                  <>
-                    {(latest.VI_4002 > 6 || latest.TI_4002 > 90) && <span className="text-gray-400">•</span>}
-                    <span className="text-gray-700 dark:text-gray-300">
-                      Ampérage <strong className="text-red-700 dark:text-red-400">{latest.II_4002.toFixed(1)} A</strong>
-                    </span>
-                    <span className="text-gray-400">•</span>
-                    <span className="text-xs text-gray-500">+{(latest.II_4002 - 35).toFixed(1)}A</span>
-                  </>
-                )}
-              </>
-            ) : (
-              <span className="text-gray-600 dark:text-gray-400">
-                Tous les paramètres sont normaux
+            <div className="flex items-center gap-2 flex-wrap text-sm min-w-0">
+              <span className="font-semibold text-red-900 dark:text-red-300">
+                Anomalie
               </span>
-            )}
-            
-            <span className="text-gray-400">•</span>
-            <span className="text-xs text-gray-500">
-              {new Date(latest.timestamp).toLocaleTimeString('fr-FR')}
-            </span>
+              <span className="text-gray-400">:</span>
+              {latest.VI_4002 > 6 && (
+                <>
+                  <span className="text-gray-700 dark:text-gray-300">
+                    Vibration <strong className="text-red-700 dark:text-red-400">{latest.VI_4002.toFixed(1)} mm/s</strong>
+                  </span>
+                  <span className="text-gray-400">•</span>
+                  <span className="text-xs text-gray-500">seuil dépassé de {(latest.VI_4002 - 6).toFixed(1)}</span>
+                </>
+              )}
+              {latest.TI_4002 > 90 && (
+                <>
+                  {latest.VI_4002 > 6 && <span className="text-gray-400">•</span>}
+                  <span className="text-gray-700 dark:text-gray-300">
+                    Température <strong className="text-red-700 dark:text-red-400">{latest.TI_4002.toFixed(1)}°C</strong>
+                  </span>
+                  <span className="text-gray-400">•</span>
+                  <span className="text-xs text-gray-500">+{(latest.TI_4002 - 90).toFixed(1)}°C</span>
+                </>
+              )}
+              {latest.II_4002 > 35 && (
+                <>
+                  {(latest.VI_4002 > 6 || latest.TI_4002 > 90) && <span className="text-gray-400">•</span>}
+                  <span className="text-gray-700 dark:text-gray-300">
+                    Ampérage <strong className="text-red-700 dark:text-red-400">{latest.II_4002.toFixed(1)} A</strong>
+                  </span>
+                  <span className="text-gray-400">•</span>
+                  <span className="text-xs text-gray-500">+{(latest.II_4002 - 35).toFixed(1)}A</span>
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* --- CHART SECTION --- */}
+      {/* 3. Timeline Chart */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
         
         {/* Header with Tabs */}
         <div className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900 border-b-2 border-gray-200 dark:border-gray-700 p-4">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-green-600 rounded-lg shadow-md">
-              <TrendingUp size={20} className="text-white" />
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-green-600 rounded-lg shadow-md">
+                <TrendingUp size={20} className="text-white" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Monitoring Live</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C07</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">Analyse des Paramètres</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C-07</p>
+            
+            {/* Live/Pause Controls */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleTogglePause}
+                className={`text-sm font-medium flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all border ${
+                  !isPaused
+                    ? 'bg-gradient-to-r from-green-500 to-green-600 text-white border-green-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 hover:text-slate-700 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {!isPaused ? (
+                  <>
+                    <Radio size={14} className="animate-pulse" />
+                    <span>EN DIRECT</span>
+                  </>
+                ) : (
+                  <>
+                    <Play size={14} />
+                    <span>REPRENDRE</span>
+                  </>
+                )}
+              </button>
+              
+              <button
+                onClick={handleTogglePause}
+                className={`text-sm font-medium flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all border ${
+                  isPaused
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-orange-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 hover:text-slate-700 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Pause size={14} />
+                <span>PAUSE</span>
+              </button>
             </div>
           </div>
           
@@ -830,7 +1037,7 @@ const Timeline = () => {
         </div>
 
         {/* Chart Area */}
-        <div className="p-4 h-[400px] relative">
+        <div className="p-4 h-[280px] relative">
            <Chart type='line' data={chartData} options={options} ref={chartRef} />
            
            {/* Paused Badge */}
@@ -857,63 +1064,6 @@ const Timeline = () => {
             </div>
           </div>
         )}
-      </div>
-
-      {/* Analyse Détaillée */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="font-semibold text-base text-gray-900 dark:text-white">
-              Analyse Détaillée
-            </h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              {new Date(contextData.timestamp).toLocaleString('fr-FR')}
-            </p>
-          </div>
-          {contextData.prediction === 1 && (
-            <span className="bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 px-3 py-1 rounded text-xs font-medium border border-red-200 dark:border-red-800">
-              Anomalie
-            </span>
-          )}
-        </div>
-        
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-          <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded border border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Vibration</p>
-            <p className="font-semibold text-base text-gray-900 dark:text-white">
-              {contextData.VI_4002.toFixed(2)} <span className="text-xs font-normal text-gray-500">mm/s</span>
-            </p>
-          </div>
-          <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded border border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Température</p>
-            <p className="font-semibold text-base text-gray-900 dark:text-white">
-              {contextData.TI_4002.toFixed(1)} <span className="text-xs font-normal text-gray-500">°C</span>
-            </p>
-          </div>
-          <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded border border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Ouverture</p>
-            <p className="font-semibold text-base text-gray-900 dark:text-white">
-              {contextData.FY_4002.toFixed(0)} <span className="text-xs font-normal text-gray-500">%</span>
-            </p>
-          </div>
-          <div className="p-3 bg-gray-50 dark:bg-gray-900/50 rounded border border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Ampérage</p>
-            <p className="font-semibold text-base text-gray-900 dark:text-white">
-              {contextData.II_4002.toFixed(1)} <span className="text-xs font-normal text-gray-500">A</span>
-            </p>
-          </div>
-        </div>
-
-        <div className={`p-3 rounded border ${contextData.prediction === 1 ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'}`}>
-          <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-            Analyse IA
-          </p>
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            {contextData.prediction === 1 
-              ? "Anomalie détectée. Les paramètres dépassent les seuils normaux. Inspection recommandée." 
-              : "Fonctionnement normal. Tous les paramètres sont dans les plages acceptables."}
-          </p>
-        </div>
       </div>
 
     </div>
