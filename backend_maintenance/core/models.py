@@ -55,6 +55,11 @@ class NewFailureEvent(models.Model):
     failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True, verbose_name="Type (ex: MM)")
     description = models.TextField(blank=True, null=True, verbose_name="Observation")
     
+    # Champs pour retraining automatique
+    source = models.CharField(max_length=50, default='manual', verbose_name="Source (manual/auto)")
+    confidence_score = models.FloatField(default=0.5, verbose_name="Score de confiance validation")
+    integrated_in_training = models.BooleanField(default=False, verbose_name="Déjà intégré dans le training")
+    
     # On garde juste created_at pour savoir QUAND l'utilisateur l'a ajouté (pour le tri)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -87,6 +92,8 @@ class Alert(models.Model):
         ('pending', 'Pending'),
         ('assigned', 'Assigned'),
         ('resolved', 'Resolved'),
+        ('validated', 'Validated'),  # Nouvelle: alerte confirmée vraie panne
+        ('rejected', 'Rejected'),    # Nouvelle: fausse alerte
     ]
 
     asset_id = models.CharField(max_length=100)

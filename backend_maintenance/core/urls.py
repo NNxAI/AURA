@@ -11,6 +11,8 @@ from .views import (
     chat_api,
     get_report_data,
 )
+from .views_retrain import validate_alert, trigger_batch_validation
+from .views_pending import get_pending_validations
 
 router = DefaultRouter()
 router.register(r'personnel', PersonnelViewSet)
@@ -29,6 +31,11 @@ urlpatterns = [
     
     # Route pour les données du rapport PDF
     path('report-data/', get_report_data, name='report_data'),
+    
+    # RETRAINING ENDPOINTS
+    path('alerts/<int:alert_id>/validate/', validate_alert, name='validate_alert'),
+    path('alerts/validate-batch/', trigger_batch_validation, name='validate_batch'),
+    path('alerts/pending-validation/', get_pending_validations, name='pending_validation'),
 
     # Routes Équipe (incluses via le routeur)
     path('', include(router.urls)),

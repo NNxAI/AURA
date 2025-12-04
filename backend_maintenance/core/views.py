@@ -48,21 +48,16 @@ ensemble_le = None
 ensemble_metadata = None
 
 try:
-    # Essayer de charger le modèle ENSEMBLE d'abord
-    ensemble_autoencoder_path = os.path.join(MODELS_DIR, 'ensemble_autoencoder.keras')
-    ensemble_encoder_path = os.path.join(MODELS_DIR, 'ensemble_encoder.keras')
+    # Essayer de charger le modèle ENSEMBLE (3 modèles ML purs: RF + XGBoost + LightGBM)
     ensemble_rf_path = os.path.join(MODELS_DIR, 'ensemble_random_forest.pkl')
     ensemble_scaler_path = os.path.join(MODELS_DIR, 'ensemble_scaler.pkl')
     ensemble_le_path = os.path.join(MODELS_DIR, 'ensemble_label_encoder.pkl')
     ensemble_metadata_path = os.path.join(MODELS_DIR, 'ensemble_metadata.json')
     
-    if all(os.path.exists(p) for p in [ensemble_encoder_path, ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
+    if all(os.path.exists(p) for p in [ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
         try:
-            from tensorflow import keras
             import json
             
-            ensemble_autoencoder = keras.models.load_model(ensemble_autoencoder_path)
-            ensemble_encoder = keras.models.load_model(ensemble_encoder_path)
             ensemble_rf = joblib.load(ensemble_rf_path)
             ensemble_scaler = joblib.load(ensemble_scaler_path)
             ensemble_le = joblib.load(ensemble_le_path)
@@ -70,14 +65,15 @@ try:
             with open(ensemble_metadata_path, 'r') as f:
                 ensemble_metadata = json.load(f)
             
-            print(f"✅ Modèle ENSEMBLE chargé. Features: {ensemble_metadata['n_features_ensemble']}")
+            n_features = ensemble_metadata.get('n_features', ensemble_metadata.get('n_features_ensemble', 0))
+            print(f"✅ Modèle ENSEMBLE chargé. Features: {n_features}")
             model = ensemble_rf  # Utiliser RF de l'ensemble
             scaler = ensemble_scaler
             encoder = ensemble_le
             model_features = ensemble_metadata['feature_cols']
         except Exception as e:
             print(f"⚠️ Erreur chargement ensemble: {e}")
-            ensemble_encoder = None
+            ensemble_rf = None
     
     # Fallback: Modèle Random Forest simple
     if ensemble_encoder is None:

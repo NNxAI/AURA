@@ -1,0 +1,35 @@
+{
+  "feature_cols": [
+    "current_intensity",
+    "temperature_motor",
+    "temperature_opposite",
+    "vibration_motor",
+    "vibration_opposite",
+    "opening_flaps",
+    "current_intensity_diff",
+    "current_intensity_mean_short",
+    "current_intensity_std",
+    "temperature_motor_diff",
+    "temperature_motor_mean_short",
+    "temperature_motor_std",
+    "temperature_opposite_diff",
+    "temperature_opposite_mean_short",
+    "temperature_opposite_std",
+    "vibration_motor_diff",
+    "vibration_motor_mean_short",
+    "vibration_motor_std",
+    "vibration_opposite_diff",
+    "vibration_opposite_mean_short",
+    "vibration_opposite_std",
+    "opening_flaps_diff",
+    "opening_flaps_mean_short",
+    "opening_flaps_std"
+  ],
+  "threshold": 0.2,
+  "fusion_weights": {
+    "physical": 0.4,
+    "rf": 0.35,
+    "isoforest": 0.25
+  },
+  "mm_recall": 26.45322434150772
+}

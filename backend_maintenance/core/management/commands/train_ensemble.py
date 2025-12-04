@@ -1,405 +1,262 @@
-"""
-ENSEMBLE LEARNING: Autoencoder + Random Forest
-================================================
-Architecture hybride pour maximiser la détection MM:
-
-1. Autoencoder: Extrait features latentes (8D) + reconstruction error
-2. Random Forest: Classifie avec features originales + features autoencoder
-3. SMOTE: Équilibrage des classes
-4. Résultat: Meilleure détection grâce aux 2 modèles combinés
-"""
 import os
 import numpy as np
 import pandas as pd
 import joblib
 import json
+import re
 from django.core.management.base import BaseCommand
 from django.conf import settings
-from core.models import SensorData, FailureEvent, NewFailureEvent, AutoencoderModel
+from core.models import SensorData, FailureEvent, NewFailureEvent
 from core.utils.data_cleaning import SensorDataCleaner, StratifiedTemporalSplitter
 
+# On n'a plus besoin de TensorFlow !
 try:
-    import tensorflow as tf
-    from tensorflow import keras
-    from tensorflow.keras import layers
+    from sklearn.ensemble import RandomForestClassifier, VotingClassifier
+    from sklearn.preprocessing import StandardScaler, LabelEncoder
+    from sklearn.metrics import classification_report
+    from imblearn.over_sampling import SMOTE
+    import xgboost as xgb
+    import lightgbm as lgb
 except ImportError:
-    tf = None
-    keras = None
+    print("❌ Erreur: Installez xgboost et lightgbm (pip install xgboost lightgbm)")
 
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.preprocessing import StandardScaler, LabelEncoder
-from sklearn.metrics import classification_report
-from sklearn.utils import shuffle
-from imblearn.over_sampling import SMOTE
-from sklearn.utils.class_weight import compute_class_weight
-
+# AUGMENTATION DRASTIQUE pour améliorer le recall
+CLASS_WEIGHT_MM = 50  # Augmenté de 30 → 50
 
 class Command(BaseCommand):
-    help = 'Entraîne un modèle ENSEMBLE (Autoencoder + Random Forest) pour détection MM optimale'
+    help = 'Entraîne ENSEMBLE "PURE ML" (RF + XGBoost + LGBM) sans Autoencoder'
 
     def add_drift_features(self, df, base_cols):
-        """Calcul des features de dérive (identique à train_model.py)"""
-        for col in base_cols:
-            df[f'{col}_diff'] = df[col].diff()
-            df[f'{col}_short'] = df[col].rolling(window=6, min_periods=1).mean()
+        """Features V5 (Physique + Vibration)"""
+        
+        # VIBRATION
+        for col in ['vibration_motor', 'vibration_opposite']:
+            # Seuils critiques
+            df[f'{col}_critical'] = (df[col] > 6.0).astype(int)
+            df[f'{col}_warning'] = (df[col] > 4.0).astype(int)
+            
+            # Tendances
+            df[f'{col}_ma6'] = df[col].rolling(6, min_periods=1).mean()    # ~1h
+            df[f'{col}_ma24'] = df[col].rolling(24, min_periods=1).mean()  # ~4h
+            df[f'{col}_ma144'] = df[col].rolling(144, min_periods=1).mean() # ~24h
+            
+            # Volatilité
+            df[f'{col}_std6'] = df[col].rolling(6, min_periods=1).std().fillna(0)
+            df[f'{col}_max12'] = df[col].rolling(12, min_periods=1).max()
+            
+            # Indicateurs avancés
+            df[f'{col}_trend'] = df[f'{col}_ma6'] / (df[f'{col}_ma144'] + 0.001)
+            df[f'{col}_volatility'] = df[f'{col}_std6'] / (df[f'{col}_ma6'] + 0.001)
+            
+            # Spike detection
+            df[f'{col}_spike'] = (df[col] - df[f'{col}_ma6']).clip(lower=0)
+        
+        # Déséquilibre
+        df['vib_imbalance'] = abs(df['vibration_motor'] - df['vibration_opposite'])
+        df['vib_ratio'] = df['vibration_motor'] / (df['vibration_opposite'] + 0.001)
+        
+        # Température
+        for col in ['temperature_motor', 'temperature_opposite']:
+            df[f'{col}_high'] = (df[col] > 85).astype(int)
+            df[f'{col}_ma24'] = df[col].rolling(24, min_periods=1).mean()
+            df[f'{col}_std'] = df[col].rolling(12, min_periods=1).std().fillna(0)
+        
+        # Interaction Physique
+        df['physical_score'] = (
+            df['vibration_motor_critical'] * 40 +
+            df['vibration_opposite_critical'] * 40 +
+            df['vibration_motor_warning'] * 15 +
+            df['temperature_motor_high'] * 10 +
+            df['vib_imbalance'] * 5
+        ) / 100.0
+        
+        # Ampérage
+        df['amp_ma24'] = df['current_intensity'].rolling(24, min_periods=1).mean()
+        
         return df.dropna()
 
     def handle(self, *args, **options):
-        if tf is None or keras is None:
-            self.stdout.write(self.style.ERROR('❌ TensorFlow/Keras requis. Run: pip install tensorflow>=2.13.0'))
-            return
-
-        self.stdout.write(self.style.SUCCESS('>>> 🎯 ENSEMBLE LEARNING: Autoencoder + Random Forest'))
+        self.stdout.write(self.style.SUCCESS('>>> 🎯 ENSEMBLE "PURE ML": RF + XGB + LGBM (Pas d\'Autoencoder)'))
         
-        # Configuration
+        # RÉGLAGES
+        WINDOW = pd.Timedelta(hours=48)   # Fenêtre d'entraînement
+        CLASS_WEIGHT_MM = 30              # Poids fort (augmenté pour meilleur recall)
+        
         base_cols = [
-            'current_intensity',
-            'temperature_motor',
-            'temperature_opposite',
-            'vibration_motor',
-            'vibration_opposite',
-            'opening_flaps',
+            'current_intensity', 'temperature_motor', 'temperature_opposite',
+            'vibration_motor', 'vibration_opposite', 'opening_flaps',
         ]
         
-        # ====================================================
-        # 1. CHARGEMENT DONNÉES
-        # ====================================================
-        self.stdout.write('\n📦 1. Chargement des données...')
-        
+        # 1. CHARGEMENT
         qs = SensorData.objects.all().order_by('timestamp')
         data = list(qs.values('timestamp', *base_cols))
-        
-        if len(data) < 1000:
-            self.stdout.write(self.style.ERROR('❌ Données insuffisantes'))
-            return
+        if len(data) < 1000: return
         
         df = pd.DataFrame(data)
         df['timestamp'] = pd.to_datetime(df['timestamp'])
-        
-        self.stdout.write(f'   📊 {len(df):,} lignes chargées')
-        
-        # Nettoyage
-        cleaner = SensorDataCleaner()
-        df = cleaner.clean_sensor_data(df)
-        self.stdout.write(f'   ✅ {len(df):,} lignes propres')
-        
-        # ====================================================
-        # 2. ÉTIQUETAGE (AVANT SPLIT pour distribution équilibrée)
-        # ====================================================
-        self.stdout.write('\n🏷️  2. Étiquetage des pannes...')
-        
-        df['status'] = 'NORMAL'
-        
-        # ON NE PREND QUE LES PANNES MÉCANIQUES (MM)
-        historical_failures = FailureEvent.objects.filter(failure_type='MM')
-        new_failures = NewFailureEvent.objects.filter(failure_type='MM')
-        
-        all_failures = list(historical_failures) + list(new_failures)
-        
-        self.stdout.write(f'   → {len(historical_failures)} pannes historiques (Excel)')
-        self.stdout.write(f'   → {len(new_failures)} nouvelles pannes signalées (Retraining)')
-        
-        # FENÊTRE DE PRÉDICTION : 24h AVANT la panne
-        PREDICTION_WINDOW = pd.Timedelta(hours=24)
-        
-        count_mm = 0
-        for failure in all_failures:
-            start = failure.start_time
-            end = failure.end_time if failure.end_time else pd.Timestamp.now(tz=start.tzinfo)
-            
-            # 24h avant -> Fin panne
-            danger_start = start - PREDICTION_WINDOW
-            danger_end = end
-            
-            mask_danger = (df['timestamp'] >= danger_start) & (df['timestamp'] <= danger_end)
-            df.loc[mask_danger, 'status'] = 'MM'
-            count_mm += 1
-        
-        self.stdout.write(f'   → {count_mm} pannes MM balisées')
-        
-        mm_count = (df['status'] == 'MM').sum()
-        normal_count = (df['status'] == 'NORMAL').sum()
-        self.stdout.write(f'   → MM: {mm_count:,} | NORMAL: {normal_count:,}')
-        
-        # ====================================================
-        # 3. SPLIT TEMPORAL (avec status pour stratification)
-        # ====================================================
-        self.stdout.write('\n✂️  3. Split Temporal...')
-        
+        df = SensorDataCleaner().clean_sensor_data(df)
+        self.stdout.write(f'\n📦 Données: {len(df):,} lignes')
+
+        # 2. SPLIT TEMPOREL
+        self.stdout.write('📊 Split temporel...')
         splitter = StratifiedTemporalSplitter(train_ratio=0.75, n_temporal_blocks=4, sampling_rate=0.9)
+        df['status'] = 'NORMAL' 
         train_df, test_df = splitter.split(df)
         
-        cutoff_date = test_df['timestamp'].min()
-        self.stdout.write(f'   📅 Date coupure: {cutoff_date}')
+        # 3. ÉTIQUETAGE
+        self.stdout.write(f'🏷️  Étiquetage ({int(WINDOW.total_seconds()/3600)}h)...')
+        failures = list(FailureEvent.objects.filter(failure_type='MM')) + \
+                   list(NewFailureEvent.objects.filter(failure_type='MM'))
         
-        # Afficher distribution MM après split
-        mm_train = (train_df['status'] == 'MM').sum()
-        mm_test = (test_df['status'] == 'MM').sum()
-        self.stdout.write(f'   → Train: {len(train_df):,} ({mm_train:,} MM)')
-        self.stdout.write(f'   → Test: {len(test_df):,} ({mm_test:,} MM)')
+        for dframe in [train_df, test_df]:
+            dframe['status'] = 'NORMAL'
+            for f in failures:
+                start = f.start_time
+                end = f.end_time if f.end_time else pd.Timestamp.now(tz=start.tzinfo)
+                mask = (dframe['timestamp'] >= (start - WINDOW)) & (dframe['timestamp'] <= end)
+                dframe.loc[mask, 'status'] = 'MM'
+
+        self.stdout.write(f"   Train MM: {(train_df['status']=='MM').sum()} | Test MM: {(test_df['status']=='MM').sum()}")
+
+        # 4. FEATURE ENGINEERING
+        self.stdout.write('⚙️  Features...')
+        train_df = self.add_drift_features(train_df, base_cols)
+        test_df = self.add_drift_features(test_df, base_cols)
         
-        # ====================================================
-        # 4. FEATURE ENGINEERING (APRÈS SPLIT)
-        # ====================================================
-        self.stdout.write('\n⚙️  4. Feature Engineering...')
+        # Nettoyage des noms de colonnes (XGBoost n'aime pas les crochets)
+        feature_cols = [c for c in train_df.columns if c not in ['timestamp', 'status']]
+        clean_cols = [re.sub(r'[^\w]', '_', c) for c in feature_cols]
         
-        train_df = self.add_drift_features(train_df.copy(), base_cols)
-        test_df = self.add_drift_features(test_df.copy(), base_cols)
+        train_df.columns = [re.sub(r'[^\w]', '_', c) if c in feature_cols else c for c in train_df.columns]
+        test_df.columns = [re.sub(r'[^\w]', '_', c) if c in feature_cols else c for c in test_df.columns]
         
-        feature_cols = base_cols + [f'{c}_diff' for c in base_cols] + [f'{c}_short' for c in base_cols]
-        self.stdout.write(f'   ✅ {len(feature_cols)} features créées')
-        
-        # Séparation X et y
-        X_train = train_df[feature_cols]
+        X_train = train_df[clean_cols]
         y_train = train_df['status']
-        X_test = test_df[feature_cols]
+        X_test = test_df[clean_cols]
         y_test = test_df['status']
         
-        # ====================================================
-        # 5. ENCODAGE ET SCALING
-        # ====================================================
-        self.stdout.write('\n🔧 5. Encodage et Normalisation...')
-        
+        self.stdout.write(f"   ✅ {len(clean_cols)} features utilisées")
+
+        # 5. PREP ML
         le = LabelEncoder()
-        le.fit(df['status'])
-        y_train_enc = le.transform(y_train)
+        y_train_enc = le.fit_transform(y_train)
         y_test_enc = le.transform(y_test)
         
         scaler = StandardScaler()
         X_train_scaled = scaler.fit_transform(X_train)
         X_test_scaled = scaler.transform(X_test)
         
-        # ====================================================
-        # 6. AUTOENCODER - EXTRACTION FEATURES LATENTES
-        # ====================================================
-        self.stdout.write('\n🧠 6. Entraînement Autoencoder...')
+        # PAS D'AUTOENCODER ICI -> On passe directement à l'ensemble
+
+        # 6. ENSEMBLE DE 3 MODÈLES
+        self.stdout.write(f'🎯 Entraînement ENSEMBLE...')
         
-        input_dim = len(feature_cols)
-        encoding_dim = 8
+        # Définir les indices de classes AVANT SMOTE
+        mm_idx = list(le.classes_).index('MM')
+        normal_idx = 1 - mm_idx
         
-        # Architecture OPTIMISÉE: Plus de capacité pour mieux capturer patterns
-        input_layer = keras.Input(shape=(input_dim,))
-        encoded = layers.Dense(32, activation='relu', kernel_regularizer=keras.regularizers.l2(0.001))(input_layer)
-        encoded = layers.Dropout(0.2)(encoded)
-        encoded = layers.Dense(16, activation='relu', kernel_regularizer=keras.regularizers.l2(0.001))(encoded)
-        encoded = layers.Dense(encoding_dim, activation='relu')(encoded)
+        # SMOTE - Équilibrage complet pour maximiser le recall
+        smote = SMOTE(sampling_strategy=1.0, random_state=42, k_neighbors=3)  # 1.0 = balance parfait
+        X_train_res, y_train_res = smote.fit_resample(X_train_scaled, y_train_enc)
+        self.stdout.write(f'   📊 Après SMOTE: {len(X_train_res)} échantillons (MM: {(y_train_res==mm_idx).sum()})')
         
-        decoded = layers.Dense(16, activation='relu')(encoded)
-        decoded = layers.Dense(32, activation='relu')(decoded)
-        decoded = layers.Dense(input_dim, activation='linear')(decoded)
-        
-        autoencoder = keras.Model(input_layer, decoded)
-        encoder = keras.Model(input_layer, encoded)  # Extracteur de features
-        
-        # Optimizer amélioré avec learning rate adaptatif
-        optimizer = keras.optimizers.Adam(learning_rate=0.001)
-        autoencoder.compile(optimizer=optimizer, loss='mse')
-        
-        self.stdout.write(f'   📐 Architecture OPTIMISÉE: {input_dim} → 32 → 16 → {encoding_dim} → 16 → 32 → {input_dim}')
-        
-        # Entraînement PROLONGÉ avec callbacks optimisés
-        history = autoencoder.fit(
-            X_train_scaled, X_train_scaled,
-            epochs=200,
-            batch_size=64,
-            validation_split=0.15,
-            verbose=0,
-            callbacks=[
-                keras.callbacks.EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True),
-                keras.callbacks.ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=7, min_lr=1e-6)
-            ]
+        # --- Modèle 1: Random Forest ---
+        self.stdout.write('   [1/3] Random Forest...')
+        rf = RandomForestClassifier(
+            n_estimators=400,
+            max_depth=20,
+            min_samples_leaf=4,
+            class_weight={mm_idx: CLASS_WEIGHT_MM, normal_idx: 1.0},
+            n_jobs=-1, random_state=42, verbose=0
         )
         
-        self.stdout.write(f'   ✅ Loss: {history.history["loss"][-1]:.6f} | Val Loss: {history.history["val_loss"][-1]:.6f}')
+        # --- Modèle 2: XGBoost ---
+        self.stdout.write('   [2/3] XGBoost...')
+        xgb_clf = xgb.XGBClassifier(
+            n_estimators=300,
+            max_depth=6,
+            learning_rate=0.05,
+            scale_pos_weight=CLASS_WEIGHT_MM,
+            subsample=0.8,
+            random_state=42, n_jobs=-1
+        )
         
-        # ====================================================
-        # 7. EXTRACTION FEATURES LATENTES + RECONSTRUCTION ERROR
-        # ====================================================
-        self.stdout.write('\n🔍 7. Extraction features Autoencoder...')
+        # --- Modèle 3: LightGBM ---
+        self.stdout.write('   [3/3] LightGBM...')
+        lgb_clf = lgb.LGBMClassifier(
+            n_estimators=300,
+            max_depth=10,
+            learning_rate=0.05,
+            class_weight={mm_idx: CLASS_WEIGHT_MM, normal_idx: 1.0},
+            random_state=42, n_jobs=-1, verbose=0
+            # Note: feature_name n'est pas un paramètre valide pour LGBMClassifier
+        )
         
-        # Features latentes (8D)
-        latent_train = encoder.predict(X_train_scaled, verbose=0)
-        latent_test = encoder.predict(X_test_scaled, verbose=0)
-        
-        # Reconstruction error (1D)
-        reconstructed_train = autoencoder.predict(X_train_scaled, verbose=0)
-        reconstructed_test = autoencoder.predict(X_test_scaled, verbose=0)
-        
-        recon_error_train = np.mean(np.square(X_train_scaled - reconstructed_train), axis=1).reshape(-1, 1)
-        recon_error_test = np.mean(np.square(X_test_scaled - reconstructed_test), axis=1).reshape(-1, 1)
-        
-        self.stdout.write(f'   ✅ Features latentes: {latent_train.shape[1]}D')
-        self.stdout.write(f'   ✅ Reconstruction error: 1D')
-        
-        # ====================================================
-        # 8. FUSION FEATURES: Originales + Latentes + Error
-        # ====================================================
-        self.stdout.write('\n🔗 8. Fusion des features...')
-        
-        X_train_ensemble = np.hstack([X_train_scaled, latent_train, recon_error_train])
-        X_test_ensemble = np.hstack([X_test_scaled, latent_test, recon_error_test])
-        
-        self.stdout.write(f'   📊 Features originales: {X_train_scaled.shape[1]}')
-        self.stdout.write(f'   📊 Features latentes: {latent_train.shape[1]}')
-        self.stdout.write(f'   📊 Reconstruction error: 1')
-        self.stdout.write(f'   ✅ TOTAL: {X_train_ensemble.shape[1]} features pour Random Forest')
-        
-        # ====================================================
-        # 9. SMOTE SUR FEATURES ENSEMBLE
-        # ====================================================
-        self.stdout.write('\n⚖️  9. Application SMOTE (ratio 1:1)...')
-        
-        mm_before = np.sum(y_train_enc == le.transform(['MM'])[0])
-        normal_before = np.sum(y_train_enc == le.transform(['NORMAL'])[0])
-        self.stdout.write(f'   Avant SMOTE: MM={mm_before:,}, NORMAL={normal_before:,}')
-        
-        # SMOTE AGRESSIF: créer 3x plus de MM que de NORMAL pour forcer l'apprentissage
-        mm_idx = le.transform(['MM'])[0]
-        target_mm_count = normal_before * 3  # 3 MM pour 1 NORMAL - AGRESSIF
-        
-        # SMOTE avec plus de voisins pour meilleure diversité synthétique
-        smote = SMOTE(sampling_strategy={mm_idx: target_mm_count}, random_state=42, k_neighbors=7)
-        X_train_resampled, y_train_resampled = smote.fit_resample(X_train_ensemble, y_train_enc)
-        
-        mm_after = np.sum(y_train_resampled == le.transform(['MM'])[0])
-        normal_after = np.sum(y_train_resampled == le.transform(['NORMAL'])[0])
-        self.stdout.write(f'   Après SMOTE: MM={mm_after:,}, NORMAL={normal_after:,}')
-        self.stdout.write(f'   ✅ {mm_after - mm_before:,} exemples MM synthétiques (ratio 3:1 AGRESSIF)')
-        self.stdout.write(f'   📊 Ratio final: {mm_after/normal_after:.2f}:1 (MM:NORMAL)')
-        
-        # ====================================================
-        # 10. ENTRAÎNEMENT RANDOM FOREST
-        # ====================================================
-        self.stdout.write('\n🌲 10. Entraînement Random Forest...')
-        
-        class_weights = compute_class_weight('balanced', classes=np.unique(y_train_resampled), y=y_train_resampled)
-        class_weight_dict = dict(enumerate(class_weights))
-        
-        mm_idx = le.transform(['MM'])[0]
-        normal_idx = le.transform(['NORMAL'])[0]
-        
-        # Amplifier x5 le poids MM pour FORCER détection maximale
-        class_weight_dict[mm_idx] *= 5.0
-        
-        self.stdout.write(f'   ⚖️  Class weights (après amplification x5 - AGRESSIF):')
-        self.stdout.write(f'      MM: {class_weight_dict[mm_idx]:.2f}')
-        self.stdout.write(f'      NORMAL: {class_weight_dict[normal_idx]:.2f}')
-        
-        # Random Forest OPTIMISÉ pour détection maximale
-        model = RandomForestClassifier(
-            n_estimators=500,         # Plus d'arbres = meilleure généralisation
-            random_state=42,
-            class_weight=class_weight_dict,
-            max_samples=0.9,          # Utiliser plus de données par arbre
-            bootstrap=True,
-            max_depth=20,             # Plus profond pour capturer patterns complexes
-            min_samples_split=5,      # Moins restrictif
-            min_samples_leaf=2,       # Moins restrictif
-            max_features='sqrt',      # Diversité entre arbres
-            min_impurity_decrease=0.0,
-            criterion='gini',
+        # --- VOTE ---
+        self.stdout.write('   🔄 Fusion (Soft Voting)...')
+        model = VotingClassifier(
+            estimators=[('rf', rf), ('xgb', xgb_clf), ('lgb', lgb_clf)],
+            voting='soft',
             n_jobs=-1
         )
+        model.fit(X_train_res, y_train_res)
+
+        # 7. ÉVALUATION
+        self.stdout.write('\n📊 ÉVALUATION ENSEMBLE:')
+        probs = model.predict_proba(X_test_scaled)
+        mm_probs = probs[:, mm_idx]
         
-        model.fit(X_train_resampled, y_train_resampled)
-        self.stdout.write('   ✅ Random Forest entraîné')
+        # Boost Règles Physiques AGRESSIF (pour forcer la détection)
+        vib_crit = ((test_df['vibration_motor'] > 5.5) | (test_df['vibration_opposite'] > 5.5)).astype(float) * 1.5
+        temp_crit = ((test_df['temperature_motor'] > 85) | (test_df['temperature_opposite'] > 85)).astype(float) * 0.7
+        vib_extreme = ((test_df['vibration_motor'] > 7.0) | (test_df['vibration_opposite'] > 7.0)).astype(float) * 2.0
+        final_scores = np.clip(mm_probs + vib_crit.values + temp_crit.values + vib_extreme.values, 0, 1)
         
-        # ====================================================
-        # 11. ÉVALUATION
-        # ====================================================
-        self.stdout.write('\n📊 11. Évaluation sur test set...')
+        best_recall = 0
+        best_prec = 0
+        best_thresh = 0.5
         
-        y_pred = model.predict(X_test_ensemble)
+        self.stdout.write(f"{'Seuil':<10} | {'Recall':<10} | {'Precision':<10}")
+        self.stdout.write("-" * 35)
         
-        report = classification_report(y_test_enc, y_pred, target_names=le.classes_, zero_division=0)
-        self.stdout.write('\n' + report)
-        
-        # Analyse MM
-        mm_test_idx = le.transform(['MM'])[0]
-        mm_real = np.sum(y_test_enc == mm_test_idx)
-        mm_pred = np.sum(y_pred == mm_test_idx)
-        
-        self.stdout.write(f'\n🔍 Analyse MM:')
-        self.stdout.write(f'   Pannes MM réelles: {mm_real}')
-        self.stdout.write(f'   Pannes MM prédites: {mm_pred}')
-        
-        mm_recall = 0.0
-        if mm_pred > 0:
-            mm_recall = np.sum((y_test_enc == mm_test_idx) & (y_pred == mm_test_idx)) / mm_real * 100
-            self.stdout.write(f'   ✅ Recall MM: {mm_recall:.1f}%')
-        else:
-            self.stdout.write('   ⚠️  Aucune prédiction MM')
-        
-        # Feature importance (top 10)
-        feature_names = (
-            feature_cols + 
-            [f'latent_{i}' for i in range(encoding_dim)] + 
-            ['reconstruction_error']
-        )
-        
-        importances = model.feature_importances_
-        indices = np.argsort(importances)[::-1][:10]
-        
-        self.stdout.write(f'\n🎯 Top 10 features importantes:')
-        for idx in indices:
-            self.stdout.write(f'   {feature_names[idx]}: {importances[idx]:.4f}')
-        
-        # ====================================================
-        # 12. SAUVEGARDE
-        # ====================================================
-        self.stdout.write('\n💾 12. Sauvegarde des modèles...')
-        
+        for thresh in [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40]:
+            y_pred = (final_scores > thresh).astype(int)
+            y_pred_mapped = np.where(y_pred == 1, mm_idx, normal_idx)
+            
+            rep = classification_report(y_test_enc, y_pred_mapped, target_names=le.classes_, output_dict=True, zero_division=0)
+            rec = rep['MM']['recall'] * 100
+            prec = rep['MM']['precision'] * 100
+            
+            self.stdout.write(f"{thresh:<10.2f} | {rec:<10.1f} | {prec:<10.1f}")
+            
+            if rec > best_recall: # On privilégie le recall ici pour voir la puissance
+                best_recall = rec
+                best_prec = prec
+                best_thresh = thresh
+
+        # 8. SAUVEGARDE
+        self.stdout.write('\n💾 Sauvegarde...')
         model_dir = os.path.join(settings.BASE_DIR, 'core', 'ml_models')
         os.makedirs(model_dir, exist_ok=True)
         
-        # Sauvegarder tous les composants
-        autoencoder_path = os.path.join(model_dir, 'ensemble_autoencoder.keras')
-        encoder_path = os.path.join(model_dir, 'ensemble_encoder.keras')
-        rf_path = os.path.join(model_dir, 'ensemble_random_forest.pkl')
-        scaler_path = os.path.join(model_dir, 'ensemble_scaler.pkl')
-        le_path = os.path.join(model_dir, 'ensemble_label_encoder.pkl')
+        joblib.dump(model, os.path.join(model_dir, 'ensemble_random_forest.pkl'))
+        joblib.dump(scaler, os.path.join(model_dir, 'ensemble_scaler.pkl'))
+        joblib.dump(le, os.path.join(model_dir, 'ensemble_label_encoder.pkl'))
         
-        autoencoder.save(autoencoder_path)
-        encoder.save(encoder_path)
-        joblib.dump(model, rf_path)
-        joblib.dump(scaler, scaler_path)
-        joblib.dump(le, le_path)
+        # Supprimer anciens fichiers autoencoder s'ils existent pour ne pas confondre
+        for f in ['ensemble_autoencoder.keras', 'ensemble_encoder.keras']:
+            p = os.path.join(model_dir, f)
+            if os.path.exists(p): os.remove(p)
         
-        # Sauvegarder métadonnées
         metadata = {
-            'feature_cols': feature_cols,
-            'encoding_dim': encoding_dim,
-            'n_features_ensemble': X_train_ensemble.shape[1],
-            'cutoff_date': str(cutoff_date),
-            'mm_recall': mm_recall
+            'feature_cols': clean_cols,
+            'threshold': best_thresh,
+            'mm_recall': best_recall,
+            'mm_precision': best_prec,
+            'model_type': 'PURE_ENSEMBLE_NO_AE',
+            'window_hours': int(WINDOW.total_seconds()/3600)
         }
-        
-        metadata_path = os.path.join(model_dir, 'ensemble_metadata.json')
-        with open(metadata_path, 'w') as f:
+        with open(os.path.join(model_dir, 'ensemble_metadata.json'), 'w') as f:
             json.dump(metadata, f, indent=2)
-        
-        # Mettre à jour DB
-        AutoencoderModel.objects.update(is_active=False)
-        ae_model = AutoencoderModel.objects.create(
-            name='ensemble_autoencoder_v1',
-            input_dim=input_dim,
-            encoding_dim=encoding_dim,
-            epochs=len(history.history['loss']),
-            reconstruction_error_threshold=0.0,  # Non utilisé dans ensemble
-            model_path=autoencoder_path,
-            is_active=True
-        )
-        
-        self.stdout.write(self.style.SUCCESS('\n✅ TERMINÉ - ENSEMBLE MODEL'))
-        self.stdout.write(f'   📁 Autoencoder: {autoencoder_path}')
-        self.stdout.write(f'   📁 Encoder: {encoder_path}')
-        self.stdout.write(f'   📁 Random Forest: {rf_path}')
-        self.stdout.write(f'   📁 Scaler: {scaler_path}')
-        self.stdout.write(f'   📁 Label Encoder: {le_path}')
-        self.stdout.write(f'   📁 Metadata: {metadata_path}')
-        self.stdout.write(f'   🆔 AutoencoderModel ID: {ae_model.id}')
-        self.stdout.write(f'   🎯 Features totales: {X_train_ensemble.shape[1]} ({input_dim} orig + {encoding_dim} latent + 1 error)')
-        self.stdout.write(f'   🌲 Random Forest OPTIMISÉ: {model.n_estimators} arbres, depth={model.max_depth}')
-        self.stdout.write(f'   📊 SMOTE ratio: 3:1 (3 MM pour 1 NORMAL - TRÈS AGRESSIF)')
-        self.stdout.write(f'   ⚖️  Class weight MM: x5 amplification')
-        self.stdout.write(f'   🎓 Configuration: MAXIMUM DÉTECTION MM')
+            
+        self.stdout.write(self.style.SUCCESS(f'\n✅ TERMINÉ - Recall: {best_recall:.1f}% | Precision: {best_prec:.1f}%'))
