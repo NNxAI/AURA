@@ -136,42 +136,40 @@ class SensorDataCleaner:
 
 class StratifiedTemporalSplitter:
     """
-    Implémente le "Stratified Temporal Split" pour un échantillonnage représentatif.
+    Implémente un split HYBRIDE: Temporal + Time-Stratified Shuffling.
     
     Méthode:
-    - 5% des données du début (anciennes)
-    - 10% des données du milieu (période intermédiaire)
-    - Le reste pris aléatoirement pour compléter le training set
-    - Split final: 75% train / 25% test
+    1. Split temporel strict (Train=75% anciennes, Test=25% récentes)
+    2. Découpage du train en N blocs temporels
+    3. Échantillonnage aléatoire dans chaque bloc temporel
+    
+    Avantages:
+    ✅ Pas de data leakage (séparation temporelle train/test)
+    ✅ Diversité dans le training set (shuffling stratifié)
+    ✅ Représentativité de toutes les périodes du train
     """
     
     def __init__(
         self, 
         train_ratio: float = 0.75,
-        early_portion: float = 0.05,
-        middle_portion: float = 0.10,
+        n_temporal_blocks: int = 4,
+        sampling_rate: float = 0.9,
         random_state: int = 42,
         verbose: bool = True
     ):
         """
         Args:
             train_ratio: Proportion pour le training set (ex: 0.75 = 75%)
-            early_portion: Proportion du début à inclure (ex: 0.05 = 5%)
-            middle_portion: Proportion du milieu à inclure (ex: 0.10 = 10%)
+            n_temporal_blocks: Nombre de blocs temporels dans le train (ex: 4 = quartiles)
+            sampling_rate: % de données à garder par bloc (0.9 = 90%)
             random_state: Seed pour reproductibilité
             verbose: Afficher les informations
         """
         self.train_ratio = train_ratio
-        self.early_portion = early_portion
-        self.middle_portion = middle_portion
+        self.n_temporal_blocks = n_temporal_blocks
+        self.sampling_rate = sampling_rate
         self.random_state = random_state
         self.verbose = verbose
-        
-        if early_portion + middle_portion >= train_ratio:
-            raise ValueError(
-                f"early_portion ({early_portion}) + middle_portion ({middle_portion}) "
-                f"doit être < train_ratio ({train_ratio})"
-            )
     
     def split(self, df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """
@@ -190,76 +188,79 @@ class StratifiedTemporalSplitter:
         test_size = total_size - train_size
         
         if self.verbose:
-            print(f"\n📊 Stratified Temporal Split (Méthode)")
+            print(f"\n📊 Split Hybride: Temporal + Stratified Shuffling")
             print(f"   Total: {total_size:,} lignes")
-            print(f"   Train: {train_size:,} lignes ({self.train_ratio*100:.0f}%)")
-            print(f"   Test:  {test_size:,} lignes ({(1-self.train_ratio)*100:.0f}%)\n")
+            print(f"   Train: {train_size:,} lignes ({self.train_ratio*100:.0f}%) - Données ANCIENNES")
+            print(f"   Test:  {test_size:,} lignes ({(1-self.train_ratio)*100:.0f}%) - Données RÉCENTES\n")
         
-        # 1. Échantillon du DÉBUT (5% des données les plus anciennes)
-        early_size = int(total_size * self.early_portion)
-        early_indices = df.index[:early_size].tolist()
-        
-        if self.verbose:
-            print(f"🔵 Début (anciennes données): {early_size:,} lignes ({self.early_portion*100:.0f}%)")
-            print(f"   Période: {df.loc[early_indices[0], 'timestamp']} → {df.loc[early_indices[-1], 'timestamp']}")
-        
-        # 2. Échantillon du MILIEU (10% des données centrales)
-        middle_start_idx = (total_size - early_size) // 2
-        middle_size = int(total_size * self.middle_portion)
-        middle_indices = df.index[middle_start_idx:middle_start_idx + middle_size].tolist()
+        # ÉTAPE 1: Split temporel strict (train = anciennes, test = récentes)
+        train_pool_indices = df.index[:train_size].tolist()
+        test_indices = df.index[train_size:].tolist()
         
         if self.verbose:
-            print(f"🟡 Milieu (période intermédiaire): {middle_size:,} lignes ({self.middle_portion*100:.0f}%)")
-            print(f"   Période: {df.loc[middle_indices[0], 'timestamp']} → {df.loc[middle_indices[-1], 'timestamp']}")
+            print(f"🔹 Étape 1: Séparation temporelle stricte")
+            print(f"   Train pool: indices 0 → {train_size-1}")
+            print(f"   Test: indices {train_size} → {total_size-1}")
+            print(f"   ✅ Aucun chevauchement temporel\n")
         
-        # 3. Pool restant pour échantillonnage aléatoire
-        used_indices = set(early_indices + middle_indices)
-        remaining_pool = [idx for idx in df.index if idx not in used_indices]
-        
-        # Calculer combien il faut encore pour atteindre train_size
-        already_selected = len(early_indices) + len(middle_indices)
-        remaining_needed = train_size - already_selected
-        
-        if remaining_needed > len(remaining_pool):
-            remaining_needed = len(remaining_pool)
-        
-        # 4. Sélection ALÉATOIRE du reste
-        random_indices = np.random.choice(
-            remaining_pool, 
-            size=remaining_needed, 
-            replace=False
-        ).tolist()
+        # ÉTAPE 2: Découpage du train en blocs temporels
+        block_size = len(train_pool_indices) // self.n_temporal_blocks
+        train_blocks = []
         
         if self.verbose:
-            print(f"🟢 Aléatoire (complément): {len(random_indices):,} lignes")
-            print(f"   Sélectionné aléatoirement dans le pool restant\n")
+            print(f"🔹 Étape 2: Découpage en {self.n_temporal_blocks} blocs temporels")
         
-        # 5. Construction des sets
-        train_indices = early_indices + middle_indices + random_indices
-        test_indices = [idx for idx in df.index if idx not in train_indices]
+        for i in range(self.n_temporal_blocks):
+            start_idx = i * block_size
+            end_idx = (i + 1) * block_size if i < self.n_temporal_blocks - 1 else len(train_pool_indices)
+            block_indices = train_pool_indices[start_idx:end_idx]
+            
+            # ÉTAPE 3: Échantillonnage aléatoire dans chaque bloc
+            n_samples = int(len(block_indices) * self.sampling_rate)
+            np.random.seed(self.random_state + i)  # Seed différent par bloc
+            sampled_indices = np.random.choice(block_indices, size=n_samples, replace=False).tolist()
+            train_blocks.append(sampled_indices)
+            
+            if self.verbose:
+                block_start = df.loc[block_indices[0], 'timestamp']
+                block_end = df.loc[block_indices[-1], 'timestamp']
+                print(f"   Bloc {i+1}: {len(block_indices):,} lignes → {n_samples:,} échantillonnées ({self.sampling_rate*100:.0f}%)")
+                print(f"           Période: {block_start} → {block_end}")
+        
+        # ÉTAPE 4: Fusion de tous les blocs échantillonnés
+        train_indices = [idx for block in train_blocks for idx in block]
+        
+        if self.verbose:
+            print(f"\n🔹 Étape 3: Fusion des blocs échantillonnés")
+            print(f"   Train final: {len(train_indices):,} lignes")
+            print(f"   Test final: {len(test_indices):,} lignes")
+            print(f"   📊 Diversité: échantillons de {self.n_temporal_blocks} périodes temporelles\n")
         
         train_df = df.loc[train_indices].sort_values('timestamp').reset_index(drop=True)
         test_df = df.loc[test_indices].sort_values('timestamp').reset_index(drop=True)
         
         if self.verbose:
-            print(f"✅ Split terminé:")
-            print(f"   Train: {len(train_df):,} lignes")
-            print(f"   - Début:    {len(early_indices):,}")
-            print(f"   - Milieu:   {len(middle_indices):,}")
-            print(f"   - Aléatoire: {len(random_indices):,}")
+            cutoff_date = test_df['timestamp'].min()
+            print(f"✅ Split terminé (Méthode Hybride):")
+            print(f"   Train: {len(train_df):,} lignes (échantillonnées de {self.n_temporal_blocks} blocs)")
             print(f"   Test:  {len(test_df):,} lignes")
-            print(f"   Période test: {test_df['timestamp'].min()} → {test_df['timestamp'].max()}\n")
+            print(f"   📅 Date de coupure: {cutoff_date}")
+            print(f"   Période train: {train_df['timestamp'].min()} → {train_df['timestamp'].max()}")
+            print(f"   Période test: {test_df['timestamp'].min()} → {test_df['timestamp'].max()}")
+            print(f"   ✅ Pas de data leakage (séparation temporelle stricte)")
+            print(f"   🔀 Shuffling stratifié ({self.sampling_rate*100:.0f}% par bloc temporel)\n")
         
         return train_df, test_df
     
     def get_split_info(self) -> Dict:
         """Retourne les informations de configuration du split."""
         return {
-            'method': 'Stratified Temporal Split',
+            'method': 'Hybrid: Temporal Split + Time-Stratified Shuffling',
             'train_ratio': self.train_ratio,
-            'early_portion': self.early_portion,
-            'middle_portion': self.middle_portion,
+            'n_temporal_blocks': self.n_temporal_blocks,
+            'sampling_rate': self.sampling_rate,
             'random_state': self.random_state,
+            'description': 'Split temporel strict + échantillonnage aléatoire par bloc temporel'
         }
 
 
@@ -270,7 +271,7 @@ def clean_and_split_data(
     verbose: bool = True
 ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict]:
     """
-    Pipeline complet: nettoyage + split stratifié temporel.
+    Pipeline complet: nettoyage + split avec shuffling pur.
     
     Args:
         df: DataFrame brut
@@ -291,7 +292,7 @@ def clean_and_split_data(
     else:
         filtered_failures = []
     
-    # 3. Split stratifié
+    # 3. Split avec shuffling pur
     splitter = StratifiedTemporalSplitter(
         train_ratio=train_ratio,
         verbose=verbose
