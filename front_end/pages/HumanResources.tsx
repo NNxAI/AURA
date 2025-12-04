@@ -12,6 +12,7 @@ interface Technician {
   name: string;
   role: string;
   phone: string;
+  email: string;
   available: boolean;
 }
 
@@ -58,6 +59,7 @@ const HumanResources = () => {
       name: `${tech.first_name} ${tech.last_name}`,
       role: tech.specialization,
       phone: tech.phone_number,
+      email: tech.email || '',
       available: tech.available ?? true,
     }));
   };
@@ -635,12 +637,13 @@ const HumanResources = () => {
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Role</th>
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Phone Number</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Email</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 bg-white dark:bg-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center">
+                  <td colSpan={6} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center">
                       <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ocp-green"></div>
@@ -651,7 +654,7 @@ const HumanResources = () => {
                 </tr>
               ) : filteredTechnicians.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center">
+                  <td colSpan={6} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center">
                       <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
                         <Users size={32} className="text-slate-400 dark:text-slate-500" />
@@ -717,6 +720,9 @@ const HumanResources = () => {
                       <div className="flex items-center gap-2">
                         <Phone size={14} className="text-slate-400" /> {tech.phone}
                       </div>
+                    </td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
+                      {tech.email || 'N/A'}
                     </td>
 
                   </tr>
@@ -808,6 +814,17 @@ const HumanResources = () => {
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
                   value={newTech.phone}
                   onChange={e => setNewTech({ ...newTech, phone: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Email</label>
+                <input
+                  type="email"
+                  placeholder="example@ocp.ma"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={newTech.email}
+                  onChange={e => setNewTech({ ...newTech, email: e.target.value })}
                 />
               </div>
 
