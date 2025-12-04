@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Activity, AlertTriangle, X, Settings, Users, BookOpen } from 'lucide-react';
+import { LayoutDashboard, Activity, AlertTriangle, X, Users, BookOpen, History } from 'lucide-react';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../constants';
 
@@ -89,12 +89,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
         </NavLink>
 
         <NavLink 
-          to="/settings" 
+          to="/breakdown-history" 
           onClick={onClose}
           className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all ${isActive ? activeClass : inactiveClass}`}
         >
-          <Settings size={18} />
-          <span>{t.settings}</span>
+          <History size={18} />
+          <span>{t.breakdownHistory}</span>
         </NavLink>
 
       </nav>

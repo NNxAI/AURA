@@ -1,6 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { Language } from '../types';
+import { TRANSLATIONS } from '../constants';
 import {
    Activity,
    Wind,
@@ -56,7 +58,12 @@ interface ManualAlert {
    end_time?: string;
 }
 
-const Overview = () => {
+interface OverviewProps {
+   language: Language;
+}
+
+const Overview: React.FC<OverviewProps> = ({ language }) => {
+   const t = TRANSLATIONS[language].overview;
    const [manualAlerts, setManualAlerts] = useState<ManualAlert[]>([]);
    const [showAddForm, setShowAddForm] = useState(false);
    const [newFailureType, setNewFailureType] = useState('');
@@ -156,45 +163,58 @@ const Overview = () => {
       <div className="space-y-6 animate-fade-in pb-8">
 
          {/* --- SECTION 1: HERO STATUS --- */}
-         <div className="bg-white dark:bg-ocp-cardDark rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-6 lg:p-8">
-            <div className="flex flex-col lg:flex-row gap-8 items-center">
-
-               {/* Left: Asset Profile */}
-               <div className="flex-1 flex items-center gap-6">
-                  <div className="w-20 h-20 bg-slate-100 dark:bg-slate-700 rounded-xl flex items-center justify-center shadow-sm border border-slate-200 dark:border-slate-600 shrink-0">
-                     <Fan size={36} className="text-slate-400" strokeWidth={1.5} />
+         <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
+            <div className="p-6">
+               {/* Header */}
+               <div className="flex items-center gap-4 mb-6 pb-6 border-b border-slate-200 dark:border-slate-700">
+                  <div className="w-14 h-14 bg-slate-100 dark:bg-slate-700 rounded-lg flex items-center justify-center flex-shrink-0">
+                     <Fan size={28} className="text-slate-600 dark:text-slate-400" strokeWidth={1.5} />
                   </div>
                   <div>
-                     <div className="flex items-center gap-3">
-                        <h1 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight">
-                           Ventilator C-07
-                        </h1>
-                        <span className="bg-green-100 text-green-700 border border-green-200 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
-                           <CheckCircle size={12} /> ONLINE
-                        </span>
+                     <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
+                        Ventilateur C07
+                     </h1>
+                  </div>
+               </div>
+
+               {/* Equipment Details Grid */}
+               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Unité */}
+                  <div className="space-y-2">
+                     <div className="flex items-center gap-2">
+                        <Cpu size={16} className="text-slate-400" />
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Unité</p>
                      </div>
+                     <p className="text-sm font-semibold text-slate-900 dark:text-white">JFC V</p>
+                  </div>
+
+                  {/* Zone */}
+                  <div className="space-y-2">
+                     <div className="flex items-center gap-2">
+                        <Wind size={16} className="text-slate-400" />
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Zone</p>
+                     </div>
+                     <p className="text-sm font-semibold text-slate-900 dark:text-white">Section Lavage des Gaz</p>
+                  </div>
+
+                  {/* Fonction */}
+                  <div className="space-y-2">
+                     <div className="flex items-center gap-2">
+                        <Activity size={16} className="text-slate-400" />
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Fonction</p>
+                     </div>
+                     <p className="text-sm font-semibold text-slate-900 dark:text-white">Aspiration des gaz</p>
+                  </div>
+
+                  {/* Installation */}
+                  <div className="space-y-2">
+                     <div className="flex items-center gap-2">
+                        <Clock size={16} className="text-slate-400" />
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Date Installation</p>
+                     </div>
+                     <p className="text-sm font-semibold text-slate-900 dark:text-white">15 Mars 2018</p>
                   </div>
                </div>
-
-               {/* Right: Quick Stats Grid (replacing health gauge) */}
-               <div className="grid grid-cols-3 gap-6 shrink-0">
-                  <div className="text-center">
-                     <p className="text-xs text-gray-400 uppercase font-bold mb-1">Uptime</p>
-                     <p className="text-2xl font-black text-gray-900 dark:text-white">24h</p>
-                     <p className="text-xs text-gray-500 mt-0.5">12m</p>
-                  </div>
-                  <div className="text-center border-x border-gray-200 dark:border-gray-700 px-4">
-                     <p className="text-xs text-gray-400 uppercase font-bold mb-1">Efficiency</p>
-                     <p className="text-2xl font-black text-green-600 dark:text-green-400">98%</p>
-                     <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">+2%</p>
-                  </div>
-                  <div className="text-center">
-                     <p className="text-xs text-gray-400 uppercase font-bold mb-1">Maintenance</p>
-                     <p className="text-2xl font-black text-gray-900 dark:text-white">12</p>
-                     <p className="text-xs text-gray-500 mt-0.5">Dec</p>
-                  </div>
-               </div>
-
             </div>
          </div>
 
@@ -211,19 +231,15 @@ const Overview = () => {
                      <Activity size={20} className="text-purple-600 dark:text-purple-400" />
                   </div>
                   <div className="flex-1 min-w-0">
-                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">Vibrations</h3>
-                     <p className="text-xs text-gray-400 truncate">Critical Mechanical Monitoring</p>
+                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">{t.vibrations}</h3>
+                     <p className="text-xs text-gray-400 truncate">{t.criticalMechanical}</p>
                   </div>
                   <ChevronRight size={18} className="text-gray-300 group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors" />
-               </div>
-               {/* Sparkline to show trend */}
-               <div className="h-16 mb-3 pointer-events-none">
-                  <Line data={sparklineData} options={sparklineOptions} />
                </div>
                <div className="space-y-3">
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Côté Moteur</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.motor}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">4.2 <span className="text-sm text-gray-400">mm/s</span></span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -232,7 +248,7 @@ const Overview = () => {
                   </div>
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Côté Opposé</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.opposite}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">3.8 <span className="text-sm text-gray-400">mm/s</span></span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -252,8 +268,8 @@ const Overview = () => {
                      <Thermometer size={20} className="text-blue-600 dark:text-blue-400" />
                   </div>
                   <div className="flex-1 min-w-0">
-                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">Températures</h3>
-                     <p className="text-xs text-gray-400 truncate">Thermal Overview</p>
+                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">{t.temperatures}</h3>
+                     <p className="text-xs text-gray-400 truncate">{t.thermalOverview}</p>
                   </div>
                   <ChevronRight size={18} className="text-gray-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
                </div>
@@ -262,7 +278,7 @@ const Overview = () => {
                   {/* Motor */}
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Moteur</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.motor}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">82°C</span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -273,7 +289,7 @@ const Overview = () => {
                   {/* Opposite Side Temperature */}
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Côté Opposé</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.opposite}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">68°C</span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -293,8 +309,8 @@ const Overview = () => {
                      <Zap size={20} className="text-amber-600 dark:text-amber-400" />
                   </div>
                   <div className="flex-1 min-w-0">
-                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">Électrique</h3>
-                     <p className="text-xs text-gray-400 truncate">Power & Load Metrics</p>
+                     <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">{t.electrical}</h3>
+                     <p className="text-xs text-gray-400 truncate">{t.powerMetrics}</p>
                   </div>
                   <ChevronRight size={18} className="text-gray-300 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors" />
                </div>
@@ -302,7 +318,7 @@ const Overview = () => {
                <div className="space-y-4">
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Ampérage Moteur</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.motorCurrent}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">28.5 <span className="text-sm text-gray-400">A</span></span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -311,7 +327,7 @@ const Overview = () => {
                   </div>
                   <div>
                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Ouverture Volets</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t.damperOpening}</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">85 <span className="text-sm text-gray-400">%</span></span>
                      </div>
                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1">
@@ -322,159 +338,43 @@ const Overview = () => {
             </Link>
          </div>
 
-         {/* --- SECTION 3: MANUAL ALERTS SUBMISSION --- */}
-         <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden">
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-red-50 dark:bg-red-900/20">
-               <h3 className="font-bold text-red-700 dark:text-red-300 flex items-center gap-2">
-                  <Clock size={18} /> Alertes Manuelles
-               </h3>
-               <div className="flex items-center gap-2">
-                  {manualAlerts.length > 3 && (
-                     <button
-                        onClick={() => setShowAllAlerts(!showAllAlerts)}
-                        className="text-xs font-bold text-ocp-green hover:text-green-700 dark:hover:text-green-500 transition-colors"
-                     >
-                        {showAllAlerts ? 'Masquer' : 'Voir Tout'}
-                     </button>
-                  )}
-                  <button
-                     onClick={() => setShowAddForm(!showAddForm)}
-                     className="p-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white transition-colors"
-                     title="Ajouter une alerte manuelle"
-                  >
-                     {showAddForm ? <X size={16} /> : <Plus size={16} />}
-                  </button>
-               </div>
-            </div>
-
-            {/* Add Alert Form */}
-            {showAddForm && (
-               <div className="p-4 bg-red-50 dark:bg-red-900/10 border-b border-gray-100 dark:border-gray-700">
-                  <div className="space-y-3">
-                     <div>
-                        <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                           Failure Type <span className="text-red-500">*</span>
-                        </label>
-                        <input
-                           type="text"
-                           value={newFailureType}
-                           onChange={(e) => setNewFailureType(e.target.value)}
-                           placeholder="ex: MECANIQUE, ELECTRIQUE, HYDRAULIQUE..."
-                           className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                        />
+         {/* --- SECTION 3: ALERTS NOTIFICATION --- */}
+         {manualAlerts.length > 0 && (
+            <Link 
+               to="/alerts"
+               className="block"
+            >
+               <div className="bg-gradient-to-r from-red-50 to-orange-50 dark:from-red-900/20 dark:to-orange-900/20 border-l-4 border-red-600 rounded-xl shadow-lg p-6 hover:shadow-xl transition-all duration-200 cursor-pointer group">
+                  <div className="flex items-start gap-4">
+                     <div className="w-12 h-12 bg-red-600 rounded-full flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
+                        <AlertTriangle size={24} className="text-white" />
                      </div>
-                     <div>
-                        <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                           Description
-                        </label>
-                        <textarea
-                           value={newFailureDesc}
-                           onChange={(e) => setNewFailureDesc(e.target.value)}
-                           placeholder="Describe the failure in detail..."
-                           rows={2}
-                           className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none"
-                        />
-                     </div>
-                     <div className="grid grid-cols-2 gap-3">
-                        <div>
-                           <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                              Start Time
-                           </label>
-                           <input
-                              type="datetime-local"
-                              value={newStartTime}
-                              onChange={(e) => setNewStartTime(e.target.value)}
-                              className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                           />
+                     <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between mb-2">
+                           <h3 className="text-lg font-bold text-red-900 dark:text-red-100 flex items-center gap-2">
+                              {manualAlerts.length} {manualAlerts.length === 1 ? 'Alert Active' : 'Alerts Active'}
+                           </h3>
+                           <ChevronRight size={20} className="text-red-600 dark:text-red-400 group-hover:translate-x-1 transition-transform" />
                         </div>
-                        <div>
-                           <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                              End Time
-                           </label>
-                           <input
-                              type="datetime-local"
-                              value={newEndTime}
-                              onChange={(e) => setNewEndTime(e.target.value)}
-                              className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                           />
+                        <p className="text-sm text-red-700 dark:text-red-300 mb-3">
+                           {manualAlerts.length === 1 
+                              ? 'There is an active alert requiring attention.' 
+                              : `There are ${manualAlerts.length} active alerts requiring attention.`}
+                        </p>
+                        <div className="flex items-center gap-2">
+                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-full text-xs font-bold">
+                              <AlertTriangle size={12} />
+                              View All Alerts
+                           </span>
+                           <span className="text-xs text-red-600 dark:text-red-400 font-medium">
+                              Latest: {manualAlerts[0].timestamp.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                           </span>
                         </div>
-                     </div>
-                     <div className="flex gap-2">
-                        <button
-                           onClick={handleAddAlert}
-                           disabled={!newFailureType.trim() || !newStartTime || isSubmitting}
-                           className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg transition-colors"
-                        >
-                           {isSubmitting ? 'Création...' : 'Ajouter'}
-                        </button>
-                        <button
-                           onClick={() => {
-                              setShowAddForm(false);
-                              setNewFailureType('');
-                              setNewStartTime('');
-                              setNewEndTime('');
-                              setNewFailureDesc('');
-                           }}
-                           className="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 text-sm font-semibold rounded-lg transition-colors"
-                        >
-                           Annuler
-                        </button>
                      </div>
                   </div>
                </div>
-            )}
-
-            {/* Manual Alerts List */}
-            <div className="space-y-3 p-4">
-               {manualAlerts.length === 0 ? (
-                  <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-                     <p className="text-sm font-semibold">Aucune alerte manuelle ajoutée</p>
-                     <p className="text-xs mt-1">Cliquez sur + pour ajouter une alerte</p>
-                  </div>
-               ) : (
-                  (showAllAlerts ? manualAlerts : manualAlerts.slice(0, 3)).map((alert) => (
-                     <div
-                        key={alert.id}
-                        className="bg-white dark:bg-slate-800/50 border border-gray-100 dark:border-gray-700 rounded-xl p-4 hover:shadow-md hover:border-green-300 dark:hover:border-green-600 transition-all duration-200 flex items-start gap-3"
-                     >
-                        <div className="w-2 h-2 rounded-full bg-green-500 flex-shrink-0 mt-2"></div>
-                        <div className="flex-1 min-w-0">
-                           <div className="flex items-start justify-between gap-2 mb-2">
-                              <p className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wide">
-                                 {alert.type}
-                              </p>
-                              <span className="text-xs font-mono text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded flex-shrink-0">
-                                 {alert.timestamp.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                           </div>
-                           {alert.description && (
-                              <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-2 mb-2">
-                                 {alert.description}
-                              </p>
-                           )}
-                           <div className="flex items-center gap-2">
-                              <span className="text-xs text-green-600 dark:text-green-400 font-bold bg-green-50 dark:bg-green-900/20 px-2 py-0.5 rounded">
-                                 MANUEL
-                              </span>
-                              {alert.start_time && (
-                                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                                    {new Date(alert.start_time).toLocaleDateString('fr-FR')}
-                                 </span>
-                              )}
-                           </div>
-                        </div>
-                        <button
-                           onClick={() => setManualAlerts(manualAlerts.filter(a => a.id !== alert.id))}
-                           className="p-1.5 hover:bg-red-100 dark:hover:bg-red-900/20 rounded-lg text-red-500 hover:text-red-700 dark:hover:text-red-400 transition-colors flex-shrink-0"
-                           title="Supprimer"
-                        >
-                           <X size={16} />
-                        </button>
-                     </div>
-                  ))
-               )}
-            </div>
-         </div>
+            </Link>
+         )}
 
       </div>
    );

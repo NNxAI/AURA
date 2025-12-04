@@ -36,6 +36,8 @@ class SensorDataSerializer(serializers.ModelSerializer):
 class ChatMessageSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChatMessage
+        fields = '__all__'
+
 class NewFailureEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = NewFailureEvent

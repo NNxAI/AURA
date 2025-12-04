@@ -29,6 +29,8 @@ const HumanResources = () => {
 
   // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -528,57 +530,48 @@ const HumanResources = () => {
     <div className="max-w-6xl mx-auto space-y-8 animate-fade-in pb-10">
 
       {/* Header */}
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Human Resources</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Manage field technicians.</p>
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Human Resources</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {filteredTechnicians.length} {filteredTechnicians.length === 1 ? 'technicien enregistré' : 'techniciens enregistrés'}
+            </p>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            {showSearch ? (
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="text"
+                  placeholder="Rechercher..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onBlur={() => !searchQuery && setShowSearch(false)}
+                  className="w-64 pl-10 pr-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-ocp-green/20 focus:border-ocp-green transition-all"
+                  autoFocus
+                />
+              </div>
+            ) : (
+              <button
+                onClick={() => setShowSearch(true)}
+                className="flex items-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-lg font-medium transition-colors text-sm border border-slate-200 dark:border-slate-700"
+              >
+                <Search size={18} />
+                <span className="hidden sm:inline">Rechercher</span>
+              </button>
+            )}
+            
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center gap-2 bg-ocp-green hover:bg-green-700 text-white px-4 py-2 rounded-lg font-medium transition-colors text-sm"
+            >
+              <Users size={18} />
+              <span className="hidden sm:inline">Nouveau Technicien</span>
+            </button>
+          </div>
         </div>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="px-4 py-2 bg-ocp-green hover:bg-green-700 text-white font-bold rounded-lg shadow-sm transition-all flex items-center gap-2"
-        >
-          <Users size={18} /> Add Technician
-        </button>
-      </div>
-
-      {/* Section A: Upload Zone */}
-      <div
-        className={`
-          border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center text-center transition-all cursor-pointer relative
-          ${isDragging
-            ? 'border-ocp-green bg-green-50 dark:bg-green-900/10 scale-[1.01]'
-            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-ocp-cardDark hover:bg-slate-50 dark:hover:bg-slate-800/50'
-          }
-        `}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onDrop={onDrop}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <input
-          type="file"
-          ref={fileInputRef}
-          className="hidden"
-          accept=".xlsx, .xls"
-          onChange={onFileSelect}
-        />
-
-        <div className="p-4 bg-slate-100 dark:bg-slate-800 rounded-full mb-4 text-ocp-green">
-          <UploadCloud size={32} />
-        </div>
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Upload Technicians List</h3>
-        <p className="text-slate-500 dark:text-slate-400 mt-1 mb-4 max-w-sm text-sm">
-          Drag & Drop an Excel file here, or click to browse.<br />
-          <button
-            onClick={(e) => { e.stopPropagation(); setShowExampleModal(true); }}
-            className="text-xs text-ocp-green hover:underline mt-1 inline-block bg-transparent border-none cursor-pointer"
-          >
-            View example format
-          </button>
-        </p>
-        <button className="px-5 py-2 bg-ocp-green hover:bg-green-700 text-white text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-2 pointer-events-none">
-          <FileUp size={16} /> Select File
-        </button>
       </div>
 
       {/* Section B: Technician Table */}
@@ -586,20 +579,10 @@ const HumanResources = () => {
 
         {/* Table Toolbar */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
+          <h3 className="font-semibold text-slate-800 dark:text-white flex items-center gap-2">
             <Users size={18} /> Technicians ({filteredTechnicians.length})
           </h3>
           <div className="flex gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:flex-none">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-              <input
-                type="text"
-                placeholder="Search name or phone..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ocp-green/50 w-full"
-              />
-            </div>
             <div className="relative">
               <button
                 onClick={() => setShowFilterDropdown(!showFilterDropdown)}
@@ -675,43 +658,60 @@ const HumanResources = () => {
         <div
           ref={tableContainerRef}
           id="table-container"
-          className="overflow-x-auto"
+          className="overflow-x-auto bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm"
           onScroll={handleTableScroll}
         >
           <table className="w-full text-left text-sm min-w-[1000px]">
-            <thead className="bg-slate-50/50 dark:bg-slate-800/30 text-slate-500 dark:text-slate-400 font-medium border-b border-slate-100 dark:border-slate-700">
+            <thead className="bg-gradient-to-r from-slate-50 to-slate-100/50 dark:from-slate-800 dark:to-slate-700/50 border-b border-slate-200 dark:border-slate-700">
               <tr>
-                <th className="px-6 py-4 w-12 cursor-pointer" onClick={handleSelectAll}>
-                  <div className="text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <th className="px-6 py-3.5 w-12 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider" onClick={handleSelectAll}>
+                  <div className="flex items-center justify-center">
                     {selectAll ? <CheckSquare size={18} /> : <Square size={18} />}
                   </div>
                 </th>
-                <th className="px-6 py-4">Technician Name</th>
-                <th className="px-6 py-4">Role</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4">Phone Number</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Technician Name</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Role</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Status</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Phone Number</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50 dark:divide-slate-700/30">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 bg-white dark:bg-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
-                    Loading technicians...
+                  <td colSpan={5} className="px-6 py-16 text-center">
+                    <div className="flex flex-col items-center">
+                      <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
+                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ocp-green"></div>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400 font-medium">Loading technicians...</p>
+                    </div>
                   </td>
                 </tr>
               ) : filteredTechnicians.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
-                    {searchQuery || roleFilter !== 'all'
-                      ? 'No technicians match your search criteria.'
-                      : 'No technicians found. Add one manually or upload an xlsx.'}
+                  <td colSpan={5} className="px-6 py-16 text-center">
+                    <div className="flex flex-col items-center">
+                      <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
+                        <Users size={32} className="text-slate-400 dark:text-slate-500" />
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400 font-medium text-base mb-1">
+                        {searchQuery || roleFilter !== 'all'
+                          ? 'Aucun résultat trouvé'
+                          : 'Aucun technicien enregistré'}
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-500 text-sm">
+                        {searchQuery || roleFilter !== 'all'
+                          ? 'Essayez avec un autre terme de recherche'
+                          : 'Ajoutez un technicien ou uploadez un fichier Excel'}
+                      </p>
+                    </div>
                   </td>
                 </tr>
               ) : (
                 filteredTechnicians.map((tech) => (
                   <tr
                     key={tech.id}
-                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group cursor-pointer"
+                    className="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-all duration-150 group cursor-pointer"
                     onClick={() => { setSelectedTech(tech); setShowDetailsModal(true); }}
                   >
                     <td className="px-6 py-4 cursor-pointer" onClick={(e) => { e.stopPropagation(); handleSelectOne(tech.id); }}>
@@ -721,31 +721,31 @@ const HumanResources = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-600 dark:text-slate-300">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-ocp-green/20 to-ocp-green/10 dark:from-ocp-green/30 dark:to-ocp-green/10 flex items-center justify-center text-sm font-bold text-ocp-green border-2 border-ocp-green/20">
                           {tech.name.charAt(0)}
                         </div>
                         <div>
-                          <p className="font-bold text-slate-900 dark:text-white">{tech.name}</p>
+                          <p className="font-semibold text-slate-900 dark:text-white">{tech.name}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-semibold border border-slate-200 dark:border-slate-700">
                         <BadgeCheck size={12} className="text-ocp-green" /> {tech.role}
                       </span>
                     </td>
                     <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={(e) => { e.stopPropagation(); toggleAvailability(tech); }}
-                        className="focus:outline-none hover:opacity-80 transition-opacity"
+                        className="focus:outline-none hover:scale-105 transition-transform"
                         title="Click to toggle availability"
                       >
                         {tech.available ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full text-xs font-bold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full text-xs font-semibold">
                             <CheckCircle size={12} /> Available
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-full text-xs font-bold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-full text-xs font-semibold">
                             <XCircle size={12} /> Unavailable
                           </span>
                         )}
@@ -860,6 +860,33 @@ const HumanResources = () => {
                 <label htmlFor="available" className="text-sm text-slate-700 dark:text-slate-300 font-medium">
                   Available for assignment
                 </label>
+              </div>
+
+              {/* File Upload Section */}
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">
+                  Upload Excel File (optionnel)
+                </label>
+                <div className="relative">
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    className="hidden"
+                    accept=".xlsx, .xls"
+                    onChange={onFileSelect}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-blue-500 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-sm transition-colors"
+                  >
+                    <UploadCloud size={16} />
+                    <span>Choisir un fichier Excel</span>
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Formats acceptés: .xlsx, .xls
+                </p>
               </div>
 
               <div className="pt-4 flex gap-3">

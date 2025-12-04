@@ -33,7 +33,7 @@ Added custom action to AlertViewSet:
   "type": "Bruit anormal",
   "description": "Bruit inhabituel détecté lors de l'inspection",
   "severity": "Warning",
-  "asset_id": "Ventilateur C-07"
+  "asset_id": "Ventilateur C07"
 }
 ```
 

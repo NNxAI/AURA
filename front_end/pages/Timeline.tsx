@@ -793,7 +793,7 @@ const Timeline = () => {
             </div>
             <div>
               <h3 className="text-lg font-bold text-gray-900 dark:text-white">Analyse des Paramètres</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C-07</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">Surveillance en temps réel - Ventilateur C07</p>
             </div>
           </div>
           
