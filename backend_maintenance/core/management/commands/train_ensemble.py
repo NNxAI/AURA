@@ -177,30 +177,36 @@ class Command(BaseCommand):
         input_dim = len(feature_cols)
         encoding_dim = 8
         
-        # Architecture
+        # Architecture OPTIMISÉE: Plus de capacité pour mieux capturer patterns
         input_layer = keras.Input(shape=(input_dim,))
-        encoded = layers.Dense(16, activation='relu')(input_layer)
+        encoded = layers.Dense(32, activation='relu', kernel_regularizer=keras.regularizers.l2(0.001))(input_layer)
+        encoded = layers.Dropout(0.2)(encoded)
+        encoded = layers.Dense(16, activation='relu', kernel_regularizer=keras.regularizers.l2(0.001))(encoded)
         encoded = layers.Dense(encoding_dim, activation='relu')(encoded)
         
         decoded = layers.Dense(16, activation='relu')(encoded)
+        decoded = layers.Dense(32, activation='relu')(decoded)
         decoded = layers.Dense(input_dim, activation='linear')(decoded)
         
         autoencoder = keras.Model(input_layer, decoded)
         encoder = keras.Model(input_layer, encoded)  # Extracteur de features
         
-        autoencoder.compile(optimizer='adam', loss='mse')
+        # Optimizer amélioré avec learning rate adaptatif
+        optimizer = keras.optimizers.Adam(learning_rate=0.001)
+        autoencoder.compile(optimizer=optimizer, loss='mse')
         
-        self.stdout.write(f'   📐 Architecture: {input_dim} → 16 → {encoding_dim} → 16 → {input_dim}')
+        self.stdout.write(f'   📐 Architecture OPTIMISÉE: {input_dim} → 32 → 16 → {encoding_dim} → 16 → 32 → {input_dim}')
         
-        # Entraînement sur TOUTES les données (pas seulement NORMAL)
+        # Entraînement PROLONGÉ avec callbacks optimisés
         history = autoencoder.fit(
             X_train_scaled, X_train_scaled,
-            epochs=100,
-            batch_size=32,
-            validation_split=0.1,
+            epochs=200,
+            batch_size=64,
+            validation_split=0.15,
             verbose=0,
             callbacks=[
-                keras.callbacks.EarlyStopping(monitor='val_loss', patience=5, restore_best_weights=True)
+                keras.callbacks.EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True),
+                keras.callbacks.ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=7, min_lr=1e-6)
             ]
         )
         
@@ -247,18 +253,19 @@ class Command(BaseCommand):
         normal_before = np.sum(y_train_enc == le.transform(['NORMAL'])[0])
         self.stdout.write(f'   Avant SMOTE: MM={mm_before:,}, NORMAL={normal_before:,}')
         
-        # SMOTE avec dict: créer 2x plus de MM que de NORMAL
+        # SMOTE AGRESSIF: créer 3x plus de MM que de NORMAL pour forcer l'apprentissage
         mm_idx = le.transform(['MM'])[0]
-        target_mm_count = normal_before * 2  # 2 MM pour 1 NORMAL
+        target_mm_count = normal_before * 3  # 3 MM pour 1 NORMAL - AGRESSIF
         
-        # SMOTE sampling_strategy = dict {classe: nombre_cible}
-        smote = SMOTE(sampling_strategy={mm_idx: target_mm_count}, random_state=42, k_neighbors=5)
+        # SMOTE avec plus de voisins pour meilleure diversité synthétique
+        smote = SMOTE(sampling_strategy={mm_idx: target_mm_count}, random_state=42, k_neighbors=7)
         X_train_resampled, y_train_resampled = smote.fit_resample(X_train_ensemble, y_train_enc)
         
         mm_after = np.sum(y_train_resampled == le.transform(['MM'])[0])
         normal_after = np.sum(y_train_resampled == le.transform(['NORMAL'])[0])
         self.stdout.write(f'   Après SMOTE: MM={mm_after:,}, NORMAL={normal_after:,}')
-        self.stdout.write(f'   ✅ {mm_after - mm_before:,} exemples MM synthétiques')
+        self.stdout.write(f'   ✅ {mm_after - mm_before:,} exemples MM synthétiques (ratio 3:1 AGRESSIF)')
+        self.stdout.write(f'   📊 Ratio final: {mm_after/normal_after:.2f}:1 (MM:NORMAL)')
         
         # ====================================================
         # 10. ENTRAÎNEMENT RANDOM FOREST
@@ -271,22 +278,26 @@ class Command(BaseCommand):
         mm_idx = le.transform(['MM'])[0]
         normal_idx = le.transform(['NORMAL'])[0]
         
-        # Amplifier x3 le poids MM pour forcer détection
-        class_weight_dict[mm_idx] *= 3.0
+        # Amplifier x5 le poids MM pour FORCER détection maximale
+        class_weight_dict[mm_idx] *= 5.0
         
-        self.stdout.write(f'   ⚖️  Class weights (après amplification x3):')
+        self.stdout.write(f'   ⚖️  Class weights (après amplification x5 - AGRESSIF):')
         self.stdout.write(f'      MM: {class_weight_dict[mm_idx]:.2f}')
         self.stdout.write(f'      NORMAL: {class_weight_dict[normal_idx]:.2f}')
         
+        # Random Forest OPTIMISÉ pour détection maximale
         model = RandomForestClassifier(
-            n_estimators=200,         # Réduire de 500 à 200 (2.5x plus rapide)
+            n_estimators=500,         # Plus d'arbres = meilleure généralisation
             random_state=42,
             class_weight=class_weight_dict,
-            max_samples=0.8,
+            max_samples=0.9,          # Utiliser plus de données par arbre
             bootstrap=True,
-            max_depth=10,             # Moins profond pour éviter overfitting
-            min_samples_split=10,
-            min_samples_leaf=5,
+            max_depth=20,             # Plus profond pour capturer patterns complexes
+            min_samples_split=5,      # Moins restrictif
+            min_samples_leaf=2,       # Moins restrictif
+            max_features='sqrt',      # Diversité entre arbres
+            min_impurity_decrease=0.0,
+            criterion='gini',
             n_jobs=-1
         )
         
@@ -387,6 +398,8 @@ class Command(BaseCommand):
         self.stdout.write(f'   📁 Label Encoder: {le_path}')
         self.stdout.write(f'   📁 Metadata: {metadata_path}')
         self.stdout.write(f'   🆔 AutoencoderModel ID: {ae_model.id}')
-        self.stdout.write(f'\n   🎯 Features totales: {X_train_ensemble.shape[1]} ({input_dim} orig + {encoding_dim} latent + 1 error)')
-        self.stdout.write(f'   🌲 Random Forest: {model.n_estimators} arbres, depth={model.max_depth}')
-        self.stdout.write(f'   📊 SMOTE ratio: 2:1 (2 MM pour 1 NORMAL - agressif)')
+        self.stdout.write(f'   🎯 Features totales: {X_train_ensemble.shape[1]} ({input_dim} orig + {encoding_dim} latent + 1 error)')
+        self.stdout.write(f'   🌲 Random Forest OPTIMISÉ: {model.n_estimators} arbres, depth={model.max_depth}')
+        self.stdout.write(f'   📊 SMOTE ratio: 3:1 (3 MM pour 1 NORMAL - TRÈS AGRESSIF)')
+        self.stdout.write(f'   ⚖️  Class weight MM: x5 amplification')
+        self.stdout.write(f'   🎓 Configuration: MAXIMUM DÉTECTION MM')
