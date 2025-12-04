@@ -117,7 +117,7 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
 
       // Asset Info rows with consistent 8px spacing (Column 1: ~85mm wide)
       const col1MaxWidth = (pageWidth / 2) - margin - 50;
-      addTableRow(t.assetId, alert.ventilatorId, boxY + 9, margin + 5, margin + 45, col1MaxWidth);
+      addTableRow(t.assetId, 'C07', boxY + 9, margin + 5, margin + 45, col1MaxWidth);
       addTableRow(t.location, "Zone 4 - Sector B", boxY + 17, margin + 5, margin + 45, col1MaxWidth);
       addTableRow(t.model, "Siemens V-2000X", boxY + 25, margin + 5, margin + 45, col1MaxWidth);
 
@@ -265,7 +265,7 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
 
       // Output
       const dateStr = new Date().toISOString().split('T')[0];
-      doc.save(`AURA_Report_${alert.ventilatorId}_${dateStr}.pdf`);
+      doc.save(`AURA_Report_C07_${dateStr}.pdf`);
       resolve();
     };
 

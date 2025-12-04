@@ -1,9 +1,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 
-import { Link } from 'react-router-dom';
-import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
-import { getTechnicians, createTechnician, updateTechnician, deleteTechnician, Technician as APITechnician } from '../utils/api';
+import { UploadCloud, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
+import { getTechnicians, createTechnician, updateTechnician, deleteTechnician } from '../utils/api';
 import Toast from '../components/Toast';
 import excelExampleImg from '../assets/excel_example.png';
 import { read, utils } from 'xlsx';
@@ -52,19 +51,29 @@ const HumanResources = () => {
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
+  // Helper function to transform API data to component format
+  const transformTechnicians = (data: any[]): Technician[] => {
+    return data.map((tech) => ({
+      id: tech.id?.toString() || 'N/A',
+      name: `${tech.first_name} ${tech.last_name}`,
+      role: tech.specialization,
+      phone: tech.phone_number,
+      available: tech.available ?? true,
+    }));
+  };
+
+  // Helper function to refresh technicians list
+  const refreshTechnicians = async () => {
+    const data = await getTechnicians();
+    const transformed = transformTechnicians(data);
+    setTechnicians(transformed);
+    return transformed;
+  };
+
   useEffect(() => {
     const fetchTechnicians = async () => {
       try {
-        const data = await getTechnicians();
-        // Transform API data to component format
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        const transformed = await refreshTechnicians();
         setFilteredTechnicians(transformed);
       } catch (error) {
         console.error('Failed to fetch technicians:', error);
@@ -101,7 +110,6 @@ const HumanResources = () => {
 
     setFilteredTechnicians(result);
     setSelectedIds(new Set()); // Clear selection when filter changes
-    setSelectAll(false);
     setSelectAll(false);
   }, [searchQuery, roleFilter, availabilityFilter, technicians]);
 
@@ -183,15 +191,7 @@ const HumanResources = () => {
         );
 
         // Refresh list
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        await refreshTechnicians();
         setSelectedIds(new Set());
         setSelectAll(false);
         setSuccessMessage(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
@@ -311,15 +311,7 @@ const HumanResources = () => {
           const failures = results.filter(r => r.status === 'rejected').length;
 
           // Refresh list from backend
-          const data = await getTechnicians();
-          const transformed: Technician[] = data.map((tech) => ({
-            id: tech.id?.toString() || 'N/A',
-            name: `${tech.first_name} ${tech.last_name}`,
-            role: tech.specialization,
-            phone: tech.phone_number,
-            available: tech.available ?? true,
-          }));
-          setTechnicians(transformed);
+          await refreshTechnicians();
           setLoading(false);
 
           if (failures > 0) {
@@ -328,6 +320,7 @@ const HumanResources = () => {
             setSuccessMessage(`Successfully imported ${successCount} technicians.`);
             setShowSuccessModal(true);
           }
+          setShowAddModal(false); // Close the add modal after upload
         } else {
           setToast({ message: 'No valid data found. Check Excel format.', type: 'error' });
         }
@@ -340,23 +333,8 @@ const HumanResources = () => {
     reader.readAsArrayBuffer(file);
   };
 
-  const onDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
 
-  const onDragLeave = () => {
-    setIsDragging(false);
-  };
 
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileUpload(e.dataTransfer.files[0]);
-      e.dataTransfer.clearData();
-    }
-  };
 
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -417,15 +395,7 @@ const HumanResources = () => {
         });
 
         // Refresh list
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        await refreshTechnicians();
         setToast({ message: 'Technician updated successfully', type: 'success' });
 
         // Only close on success
@@ -506,15 +476,7 @@ const HumanResources = () => {
       });
 
       // Refresh list
-      const data = await getTechnicians();
-      const transformed: Technician[] = data.map((tech) => ({
-        id: tech.id?.toString() || 'N/A',
-        name: `${tech.first_name} ${tech.last_name}`,
-        role: tech.specialization,
-        phone: tech.phone_number,
-        available: tech.available ?? true,
-      }));
-      setTechnicians(transformed);
+      await refreshTechnicians();
 
       setShowAddModal(false);
       setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '', available: true });

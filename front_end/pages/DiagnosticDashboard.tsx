@@ -1,11 +1,9 @@
 
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { 
   Activity, 
   Thermometer, 
-  AlertCircle, 
-  CheckCircle, 
   Clock, 
   ChevronRight, 
   ArrowUpRight,
