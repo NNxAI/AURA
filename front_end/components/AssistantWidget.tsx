@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Send, AlertTriangle, Bell, Sparkles, RefreshCw } from 'lucide-react';
+import { X, Send, AlertTriangle, Bell, RefreshCw } from 'lucide-react';
 import { ChatMessage } from '../types';
+import nnxaiLogo from '../assets/nnxai_logo.svg';
 
 const AssistantWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -129,17 +130,17 @@ Comment puis-je vous assister aujourd'hui?`,
       {isOpen && (
         <div className="bg-white dark:bg-ocp-cardDark shadow-xl rounded-lg w-[calc(100vw-2rem)] sm:w-[420px] h-[600px] mb-4 flex flex-col border border-gray-200 dark:border-gray-700 overflow-hidden transition-all animate-fade-in-up pointer-events-auto">
           
-          {/* Header - OCP Green Theme */}
-          <div className="bg-gradient-to-r from-ocp-green to-green-700 p-4 flex justify-between items-center shadow-sm">
+          {/* Header - NNXAI Pink/Purple Theme */}
+          <div className="bg-gradient-to-r from-pink-600 to-purple-700 p-4 flex justify-between items-center shadow-sm">
             <div className="flex items-center gap-3">
               <div className="bg-white/20 p-1.5 rounded-lg">
-                <Sparkles className="text-white" size={20} strokeWidth={2} />
+                <img src={nnxaiLogo} alt="NNXAI" className="w-6 h-6" />
               </div>
               <div>
                 <h3 className="text-white font-semibold text-sm">AURA Assistant</h3>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 bg-green-300 rounded-full animate-pulse"></span>
-                  <span className="text-green-100 text-xs font-medium">En ligne</span>
+                  <span className="w-2 h-2 bg-pink-300 rounded-full animate-pulse"></span>
+                  <span className="text-pink-100 text-xs font-medium">En ligne</span>
                 </div>
               </div>
             </div>
@@ -174,7 +175,7 @@ Comment puis-je vous assister aujourd'hui?`,
                     className={`
                       max-w-[85%] px-4 py-2 rounded-lg text-sm leading-relaxed shadow-sm relative
                       ${isUser
-                        ? 'bg-ocp-green text-white rounded-tr-sm'
+                        ? 'bg-gradient-to-r from-pink-600 to-purple-700 text-white rounded-tr-sm'
                         : isWarning
                           ? 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800 rounded-tl-sm'
                           : 'bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-600 rounded-tl-sm'
@@ -228,18 +229,18 @@ Comment puis-je vous assister aujourd'hui?`,
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Area - OCP Theme */}
+          {/* Input Area - NNXAI Theme */}
           <form onSubmit={handleSendMessage} className="p-3 bg-white dark:bg-ocp-cardDark border-t border-gray-200 dark:border-gray-700 flex gap-2 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
             <input
               type="text"
-              className="flex-1 bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-white rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ocp-green/50 transition-all border border-transparent focus:border-ocp-green/30 placeholder-gray-500 dark:placeholder-gray-400"
+              className="flex-1 bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-white rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-600/50 transition-all border border-transparent focus:border-pink-600/30 placeholder-gray-500 dark:placeholder-gray-400"
               placeholder="Posez une question..."
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
             />
             <button
               type="submit"
-              className="p-2.5 bg-ocp-green text-white rounded-lg hover:bg-green-700 transition-all hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              className="p-2.5 bg-gradient-to-r from-pink-600 to-purple-700 text-white rounded-lg hover:from-pink-700 hover:to-purple-800 transition-all hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
               disabled={!inputValue.trim() || isLoading}
             >
               <Send size={16} strokeWidth={2} />
@@ -248,10 +249,10 @@ Comment puis-je vous assister aujourd'hui?`,
         </div>
       )}
 
-      {/* Launcher Button - OCP Green */}
+      {/* Launcher Button - NNXAI Pink/Purple */}
       <div className="relative pointer-events-auto group">
         {!isOpen && (
-          <div className="absolute inset-0 rounded-full bg-ocp-green opacity-40 animate-ping"></div>
+          <div className="absolute inset-0 rounded-full bg-pink-600 opacity-40 animate-ping"></div>
         )}
 
         {hasAlert && !isOpen && (
@@ -267,29 +268,29 @@ Comment puis-je vous assister aujourd'hui?`,
           onClick={toggleChat}
           className={`
             h-16 w-16 md:h-20 md:w-20 
-            rounded-full shadow-[0_12px_40px_rgba(0,133,65,0.5)]
+            rounded-full shadow-[0_12px_40px_rgba(233,30,140,0.5)]
             flex items-center justify-center 
             transition-all duration-300 
             hover:scale-110 active:scale-95
-            ring-4 ring-ocp-green/20 hover:ring-ocp-green/40
+            ring-4 ring-pink-600/20 hover:ring-pink-600/40
             ${hasAlert && !isOpen
               ? 'bg-red-600 hover:bg-red-700 animate-pulse shadow-[0_12px_40px_rgba(220,38,38,0.6)] ring-red-600/30'
-              : 'bg-gradient-to-br from-ocp-green to-green-700 hover:from-green-700 hover:to-green-800'
+              : 'bg-gradient-to-br from-pink-600 to-purple-700 hover:from-pink-700 hover:to-purple-800'
             }
           `}
         >
           {isOpen ? (
             <X size={32} className="text-white" />
           ) : (
-            <Sparkles size={36} className="text-white drop-shadow-lg" />
+            <img src={nnxaiLogo} alt="NNXAI" className="w-10 h-10 md:w-12 md:h-12 drop-shadow-lg" />
           )}
         </button>
 
-        {/* Persistent Tooltip - OCP Theme */}
+        {/* Persistent Tooltip - NNXAI Theme */}
         {!isOpen && showTooltip && (
-          <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-ocp-green px-3 py-2 rounded-lg shadow-xl text-xs font-semibold text-white opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
-            ✨ Assistant IA - Cliquez pour chatter!
-            <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-ocp-green rotate-45"></div>
+          <div className="absolute right-full top-1/2 -translate-y-1/2 mr-4 bg-gradient-to-r from-pink-600 to-purple-700 px-3 py-2 rounded-lg shadow-xl text-xs font-semibold text-white opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+            🧠 Assistant IA - Cliquez pour chatter!
+            <div className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-2 bg-pink-600 rotate-45"></div>
           </div>
         )}
       </div>
