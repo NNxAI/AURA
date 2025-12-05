@@ -36,7 +36,6 @@ export const ALERTS_DATA: Alert[] = [
     id: '1',
     severity: 'high',
     title: '🔴 High Risk — Possible Failure in ~30 hours',
-    ventilatorId: 'Ventilator C-07',
     reason: 'Pattern matches breakdowns in: Jan 2020, March 2020.',
     action: 'Schedule Unscheduled Maintenance immediately.',
     confidence: '89%'
@@ -45,7 +44,6 @@ export const ALERTS_DATA: Alert[] = [
     id: '2',
     severity: 'medium',
     title: '🔶 Medium Risk — Airflow Restriction',
-    ventilatorId: 'Ventilator C-07',
     reason: 'Secondary intake showing 15% reduced efficiency.',
     action: 'Inspect Intake Filter B.',
     confidence: '72%'
@@ -278,7 +276,7 @@ export const TRANSLATIONS = {
     sidebar: {
       mainMenu: "Menu Principal",
       dashboard: "Tableau de Bord",
-      digitalTwin: "Monitoring Live",
+      digitalTwin: "Dashboard",
       alerts: "Alert",
       management: "Gestion",
       technicians: "Ressources Humaines",
