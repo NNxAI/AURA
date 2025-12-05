@@ -47,47 +47,75 @@ ensemble_scaler = None
 ensemble_le = None
 ensemble_metadata = None
 
+# Linear model variables
+linear_model = None
+linear_scaler = None
+linear_features = None
+linear_thresholds = None
+use_linear_model = False
+
 try:
-    # Essayer de charger le modèle ENSEMBLE (3 modèles ML purs: RF + XGBoost + LightGBM)
-    ensemble_rf_path = os.path.join(MODELS_DIR, 'ensemble_random_forest.pkl')
-    ensemble_scaler_path = os.path.join(MODELS_DIR, 'ensemble_scaler.pkl')
-    ensemble_le_path = os.path.join(MODELS_DIR, 'ensemble_label_encoder.pkl')
-    ensemble_metadata_path = os.path.join(MODELS_DIR, 'ensemble_metadata.json')
+    # First try to load LINEAR MODEL (simple vibration/temperature based)
+    linear_model_path = os.path.join(MODELS_DIR, 'linear_model.pkl')
+    linear_scaler_path = os.path.join(MODELS_DIR, 'linear_scaler.pkl')
+    linear_features_path = os.path.join(MODELS_DIR, 'linear_features.pkl')
+    linear_thresholds_path = os.path.join(MODELS_DIR, 'linear_thresholds.pkl')
     
-    if all(os.path.exists(p) for p in [ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
-        try:
-            import json
-            
-            ensemble_rf = joblib.load(ensemble_rf_path)
-            ensemble_scaler = joblib.load(ensemble_scaler_path)
-            ensemble_le = joblib.load(ensemble_le_path)
-            
-            with open(ensemble_metadata_path, 'r') as f:
-                ensemble_metadata = json.load(f)
-            
-            n_features = ensemble_metadata.get('n_features', ensemble_metadata.get('n_features_ensemble', 0))
-            print(f"✅ Modèle ENSEMBLE chargé. Features: {n_features}")
-            model = ensemble_rf  # Utiliser RF de l'ensemble
-            scaler = ensemble_scaler
-            encoder = ensemble_le
-            model_features = ensemble_metadata['feature_cols']
-        except Exception as e:
-            print(f"⚠️ Erreur chargement ensemble: {e}")
-            ensemble_rf = None
-    
-    # Fallback: Modèle Random Forest simple
-    if ensemble_encoder is None:
-        model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
-        scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
-        encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
+    if all(os.path.exists(p) for p in [linear_model_path, linear_scaler_path, linear_features_path]):
+        linear_model = joblib.load(linear_model_path)
+        linear_scaler = joblib.load(linear_scaler_path)
+        linear_features = joblib.load(linear_features_path)
+        if os.path.exists(linear_thresholds_path):
+            linear_thresholds = joblib.load(linear_thresholds_path)
+        use_linear_model = True
+        print(f"✅ Linear Model loaded. Features: {len(linear_features)}")
         
-        features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
-        if os.path.exists(features_path):
-            model_features = joblib.load(features_path)
-        else:
-            model_features = []
+        # Set as main model
+        model = linear_model
+        scaler = linear_scaler
+        model_features = linear_features
+        encoder = None  # Linear model outputs 0/1 directly
+    else:
+        # Fallback: Try ENSEMBLE model
+        ensemble_rf_path = os.path.join(MODELS_DIR, 'ensemble_random_forest.pkl')
+        ensemble_scaler_path = os.path.join(MODELS_DIR, 'ensemble_scaler.pkl')
+        ensemble_le_path = os.path.join(MODELS_DIR, 'ensemble_label_encoder.pkl')
+        ensemble_metadata_path = os.path.join(MODELS_DIR, 'ensemble_metadata.json')
+        
+        if all(os.path.exists(p) for p in [ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
+            try:
+                import json
+                
+                ensemble_rf = joblib.load(ensemble_rf_path)
+                ensemble_scaler = joblib.load(ensemble_scaler_path)
+                ensemble_le = joblib.load(ensemble_le_path)
+                
+                with open(ensemble_metadata_path, 'r') as f:
+                    ensemble_metadata = json.load(f)
+                
+                n_features = ensemble_metadata.get('n_features', ensemble_metadata.get('n_features_ensemble', 0))
+                print(f"✅ Modèle ENSEMBLE chargé. Features: {n_features}")
+                model = ensemble_rf
+                scaler = ensemble_scaler
+                encoder = ensemble_le
+                model_features = ensemble_metadata['feature_cols']
+            except Exception as e:
+                print(f"⚠️ Erreur chargement ensemble: {e}")
+                ensemble_rf = None
+        
+        # Fallback: Modèle Random Forest simple
+        if not use_linear_model and ensemble_rf is None:
+            model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
+            scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
+            encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
             
-        print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
+            features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
+            if os.path.exists(features_path):
+                model_features = joblib.load(features_path)
+            else:
+                model_features = []
+                
+            print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
 except Exception as e:
     print(f"⚠️ Erreur chargement modèles : {e}")
     model = None
@@ -329,15 +357,106 @@ CONSEIL: [Recommandation préventive]
         return "Analyse IA indisponible (Erreur API)."
 
 # ==========================================
-# 3. FEATURE ENGINEERING (Version Blindée)
+# 3a. LINEAR MODEL FEATURE ENGINEERING (Simple)
+# ==========================================
+def prepare_linear_features(input_data):
+    """
+    Prepare features for the Linear Model.
+    Uses vibration and temperature with 1h rolling stats.
+    """
+    warnings = []
+    key_sensors = ['vibration_motor', 'vibration_opposite', 'temperature_motor', 'temperature_opposite']
+    
+    # Get historical data for rolling calculations
+    history_qs = SensorData.objects.all().order_by('-timestamp')[:60]  # 1h of data
+    
+    if history_qs.count() < 10:
+        # Not enough history - use current values with defaults
+        warnings.append("Insufficient history for rolling stats")
+        
+    df = pd.DataFrame(list(history_qs.values(
+        'current_intensity', 'temperature_motor', 'vibration_motor',
+        'temperature_opposite', 'vibration_opposite'
+    )))
+    
+    # Add current reading
+    current_row = pd.DataFrame([{
+        'current_intensity': input_data.get('current_intensity', 0),
+        'temperature_motor': input_data.get('temperature_motor', 0),
+        'vibration_motor': input_data.get('vibration_motor', 0),
+        'temperature_opposite': input_data.get('temperature_opposite', 0),
+        'vibration_opposite': input_data.get('vibration_opposite', 0),
+    }])
+    
+    if not df.empty:
+        df = df.iloc[::-1].reset_index(drop=True)  # Reverse to chronological order
+        df = pd.concat([df, current_row], ignore_index=True)
+    else:
+        df = current_row
+    
+    # Convert to numeric
+    for col in df.columns:
+        df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
+    
+    # Build feature vector based on linear_features order
+    WINDOW = min(60, len(df))
+    feature_vector = []
+    drift_info = {}
+    
+    for feature_name in linear_features:
+        if feature_name in ['vibration_motor', 'vibration_opposite', 'temperature_motor', 'temperature_opposite', 'current_intensity']:
+            # Base sensor value
+            val = df[feature_name].iloc[-1]
+        elif feature_name.endswith('_mean_1h'):
+            # Rolling mean
+            base_col = feature_name.replace('_mean_1h', '')
+            if base_col == 'amp':
+                base_col = 'current_intensity'
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).mean().iloc[-1]
+        elif feature_name.endswith('_max_1h'):
+            # Rolling max
+            base_col = feature_name.replace('_max_1h', '')
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).max().iloc[-1]
+        elif feature_name.endswith('_std_1h'):
+            # Rolling std
+            base_col = feature_name.replace('_std_1h', '')
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).std().iloc[-1]
+            if pd.isna(val):
+                val = 0.0
+        elif feature_name == 'amp_mean_1h':
+            val = df['current_intensity'].rolling(window=WINDOW, min_periods=1).mean().iloc[-1]
+        else:
+            val = 0.0
+            warnings.append(f"Unknown feature: {feature_name}")
+        
+        feature_vector.append(float(val) if not pd.isna(val) else 0.0)
+    
+    # Store drift info for AI diagnosis
+    drift_info['vibration_motor_drift'] = df['vibration_motor'].iloc[-1] - df['vibration_motor'].mean() if len(df) > 1 else 0
+    drift_info['temperature_motor_drift'] = df['temperature_motor'].iloc[-1] - df['temperature_motor'].mean() if len(df) > 1 else 0
+    
+    return feature_vector, drift_info, warnings
+
+# ==========================================
+# 3b. FEATURE ENGINEERING (Original for RF)
+# ==========================================
 # ==========================================
 def prepare_features(input_data):
+    """
+    Prepare features for prediction.
+    Supports both Linear Model (simple) and Random Forest (complex).
+    """
+    warnings = []
+    
+    # If using LINEAR MODEL - simpler feature engineering
+    if use_linear_model and linear_features:
+        return prepare_linear_features(input_data)
+    
+    # FALLBACK: Original complex feature engineering for RF
     base_cols = [
         'current_intensity', 'temperature_motor', 'vibration_motor',
         'temperature_opposite', 'vibration_opposite', 'opening_flaps'
     ]
-    
-    warnings = []  # Track warnings for frontend
     
     # Récupération de l'historique
     history_qs = SensorData.objects.all().order_by('-timestamp')[:150]
@@ -548,12 +667,54 @@ def predict_status_api(request):
                     "message": "Reading skipped - waiting for more data"
                 }, status=200)  # 200 so simulation continues
             
-            # --- 2. Prédiction ML (avec ENSEMBLE si disponible) ---
+            # --- 2. Prédiction ML ---
             if forced_anomaly:
                 final_status = "ANOMALY"
                 raw_label = forced_anomaly
                 confidence = 100.0 
                 ai_input_label = forced_anomaly
+            elif use_linear_model:
+                # LINEAR MODEL PREDICTION (Simple vibration/temperature based)
+                features_scaled = scaler.transform(np.array([features_vector]))
+                
+                # Predict: 0 = Normal, 1 = Pre-Failure
+                prediction = model.predict(features_scaled)[0]
+                
+                # Get probability of failure
+                if hasattr(model, "predict_proba"):
+                    failure_prob = model.predict_proba(features_scaled)[0][1]  # Probability of class 1
+                    confidence = round(failure_prob * 100, 2)
+                else:
+                    confidence = 100.0 if prediction == 1 else 0.0
+                
+                if prediction == 1:
+                    final_status = "ANOMALY"
+                    raw_label = "PRE_FAILURE"
+                    ai_input_label = "PANNE_IMMINENTE"
+                else:
+                    final_status = "NORMAL"
+                    raw_label = "NORMAL"
+                    ai_input_label = "NORMAL"
+                
+                # Also check thresholds for early warning
+                if linear_thresholds:
+                    vib_motor = data.get('vibration_motor', 0)
+                    temp_motor = data.get('temperature_motor', 0)
+                    
+                    vib_warning = linear_thresholds.get('vibration_motor', {}).get('warning', 3.0)
+                    vib_critical = linear_thresholds.get('vibration_motor', {}).get('critical', 5.0)
+                    temp_warning = linear_thresholds.get('temperature_motor', {}).get('warning', 70)
+                    temp_critical = linear_thresholds.get('temperature_motor', {}).get('critical', 85)
+                    
+                    if vib_motor > vib_critical or temp_motor > temp_critical:
+                        final_status = "ANOMALY"
+                        raw_label = "SEUIL_CRITIQUE"
+                        confidence = max(confidence, 90.0)
+                    elif vib_motor > vib_warning or temp_motor > temp_warning:
+                        if final_status == "NORMAL":
+                            raw_label = "ATTENTION"
+                            confidence = max(confidence, 60.0)
+                
             else:
                 # Utiliser ENSEMBLE model si disponible
                 if ensemble_encoder is not None:
