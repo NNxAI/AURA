@@ -1,0 +1,1 @@
+{"model_type": "IsolationForest", "features": ["current_intensity", "std_30m", "z_score", "cv"], "contamination": 0.02}

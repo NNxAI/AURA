@@ -1,0 +1,1 @@
+{"threshold": 0.9571296473344167, "features": ["current_intensity", "amp_change_1step", "amp_change_10min", "drop_rate", "is_near_zero", "amp_std_1h", "amp_deviation", "cv_1h", "zero_count_1h"], "smoothing_window": 6}
