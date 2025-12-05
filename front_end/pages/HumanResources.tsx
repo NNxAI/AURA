@@ -1,9 +1,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 
-import { Link } from 'react-router-dom';
-import { UploadCloud, FileUp, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
-import { getTechnicians, createTechnician, updateTechnician, deleteTechnician, Technician as APITechnician } from '../utils/api';
+import { UploadCloud, Users, Phone, BadgeCheck, Search, Filter, Trash2, Edit, CheckSquare, Square, CheckCircle, XCircle } from 'lucide-react';
+import { getTechnicians, createTechnician, updateTechnician, deleteTechnician } from '../utils/api';
 import Toast from '../components/Toast';
 import excelExampleImg from '../assets/excel_example.png';
 import { read, utils } from 'xlsx';
@@ -13,6 +12,7 @@ interface Technician {
   name: string;
   role: string;
   phone: string;
+  email: string;
   available: boolean;
 }
 
@@ -52,19 +52,30 @@ const HumanResources = () => {
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
+  // Helper function to transform API data to component format
+  const transformTechnicians = (data: any[]): Technician[] => {
+    return data.map((tech) => ({
+      id: tech.id?.toString() || 'N/A',
+      name: `${tech.first_name} ${tech.last_name}`,
+      role: tech.specialization,
+      phone: tech.phone_number,
+      email: tech.email || '',
+      available: tech.available ?? true,
+    }));
+  };
+
+  // Helper function to refresh technicians list
+  const refreshTechnicians = async () => {
+    const data = await getTechnicians();
+    const transformed = transformTechnicians(data);
+    setTechnicians(transformed);
+    return transformed;
+  };
+
   useEffect(() => {
     const fetchTechnicians = async () => {
       try {
-        const data = await getTechnicians();
-        // Transform API data to component format
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        const transformed = await refreshTechnicians();
         setFilteredTechnicians(transformed);
       } catch (error) {
         console.error('Failed to fetch technicians:', error);
@@ -101,7 +112,6 @@ const HumanResources = () => {
 
     setFilteredTechnicians(result);
     setSelectedIds(new Set()); // Clear selection when filter changes
-    setSelectAll(false);
     setSelectAll(false);
   }, [searchQuery, roleFilter, availabilityFilter, technicians]);
 
@@ -183,15 +193,7 @@ const HumanResources = () => {
         );
 
         // Refresh list
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        await refreshTechnicians();
         setSelectedIds(new Set());
         setSelectAll(false);
         setSuccessMessage(`Successfully deleted ${count} technician${count > 1 ? 's' : ''}`);
@@ -311,15 +313,7 @@ const HumanResources = () => {
           const failures = results.filter(r => r.status === 'rejected').length;
 
           // Refresh list from backend
-          const data = await getTechnicians();
-          const transformed: Technician[] = data.map((tech) => ({
-            id: tech.id?.toString() || 'N/A',
-            name: `${tech.first_name} ${tech.last_name}`,
-            role: tech.specialization,
-            phone: tech.phone_number,
-            available: tech.available ?? true,
-          }));
-          setTechnicians(transformed);
+          await refreshTechnicians();
           setLoading(false);
 
           if (failures > 0) {
@@ -328,6 +322,7 @@ const HumanResources = () => {
             setSuccessMessage(`Successfully imported ${successCount} technicians.`);
             setShowSuccessModal(true);
           }
+          setShowAddModal(false); // Close the add modal after upload
         } else {
           setToast({ message: 'No valid data found. Check Excel format.', type: 'error' });
         }
@@ -340,23 +335,8 @@ const HumanResources = () => {
     reader.readAsArrayBuffer(file);
   };
 
-  const onDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
 
-  const onDragLeave = () => {
-    setIsDragging(false);
-  };
 
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileUpload(e.dataTransfer.files[0]);
-      e.dataTransfer.clearData();
-    }
-  };
 
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -417,15 +397,7 @@ const HumanResources = () => {
         });
 
         // Refresh list
-        const data = await getTechnicians();
-        const transformed: Technician[] = data.map((tech) => ({
-          id: tech.id?.toString() || 'N/A',
-          name: `${tech.first_name} ${tech.last_name}`,
-          role: tech.specialization,
-          phone: tech.phone_number,
-          available: tech.available ?? true,
-        }));
-        setTechnicians(transformed);
+        await refreshTechnicians();
         setToast({ message: 'Technician updated successfully', type: 'success' });
 
         // Only close on success
@@ -506,15 +478,7 @@ const HumanResources = () => {
       });
 
       // Refresh list
-      const data = await getTechnicians();
-      const transformed: Technician[] = data.map((tech) => ({
-        id: tech.id?.toString() || 'N/A',
-        name: `${tech.first_name} ${tech.last_name}`,
-        role: tech.specialization,
-        phone: tech.phone_number,
-        available: tech.available ?? true,
-      }));
-      setTechnicians(transformed);
+      await refreshTechnicians();
 
       setShowAddModal(false);
       setNewTech({ firstName: '', lastName: '', role: 'MECANIQUE', phone: '', email: '', available: true });
@@ -673,12 +637,13 @@ const HumanResources = () => {
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Role</th>
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Phone Number</th>
+                <th className="px-6 py-3.5 text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Email</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 bg-white dark:bg-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center">
+                  <td colSpan={6} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center">
                       <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ocp-green"></div>
@@ -689,7 +654,7 @@ const HumanResources = () => {
                 </tr>
               ) : filteredTechnicians.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center">
+                  <td colSpan={6} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center">
                       <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
                         <Users size={32} className="text-slate-400 dark:text-slate-500" />
@@ -755,6 +720,9 @@ const HumanResources = () => {
                       <div className="flex items-center gap-2">
                         <Phone size={14} className="text-slate-400" /> {tech.phone}
                       </div>
+                    </td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
+                      {tech.email || 'N/A'}
                     </td>
 
                   </tr>
@@ -846,6 +814,17 @@ const HumanResources = () => {
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
                   value={newTech.phone}
                   onChange={e => setNewTech({ ...newTech, phone: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 mb-1">Email</label>
+                <input
+                  type="email"
+                  placeholder="example@ocp.ma"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg text-sm"
+                  value={newTech.email}
+                  onChange={e => setNewTech({ ...newTech, email: e.target.value })}
                 />
               </div>
 

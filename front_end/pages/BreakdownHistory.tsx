@@ -1,24 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  History, 
   Plus, 
   Edit, 
   Trash2, 
   X, 
-  Save, 
   Search, 
   AlertCircle, 
-  FileText, 
-  Clock,
-  MoreHorizontal,
-  Filter,
-  ChevronRight,
-  Home,
-  Settings as SettingsIcon,
   Upload
 } from 'lucide-react';
 import Toast from '../components/Toast';
-import { Table } from '../components/Table';
 
 interface BreakdownEvent {
   id: string;

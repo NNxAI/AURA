@@ -5,16 +5,16 @@ export interface SensorData {
   
   // Vibrations
   VI_4002: number; // Vibration côté moteur
-  SI_4002: number; // Vibration côté opposé (or Speed for mock data)
+  SI_4002: number; // Vibration côté opposé 
   
   // Températures  
   TI_4002: number; // Température côté moteur
-  PI_4002: number; // Température côté opposé (or Pressure for mock data)
+  PI_4002: number; // Température côté opposé
   
   // Électrique
   II_4002: number; // Ampérage du moteur
-  FY_4002: number; // Ouverture volets (or Flow for mock data)
-  LT_4002: number; // Level (unused)
+  FY_4002: number; // Ouverture volets 
+  LT_4002: number; // Level
   
   // AI Prediction
   prediction: 0 | 1; // 0 = Normal, 1 = Anomalie détectée
@@ -24,7 +24,6 @@ export interface Alert {
   id: string;
   severity: 'medium' | 'high';
   title: string;
-  ventilatorId: string;
   reason: string;
   action: string;
   confidence: string;

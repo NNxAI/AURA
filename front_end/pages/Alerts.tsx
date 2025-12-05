@@ -1,27 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   AlertTriangle,
-  AlertCircle,
-  Thermometer,
-  Activity,
-  UserCheck,
   Send,
-  Clock,
   History,
   CheckCircle2,
-  ThumbsUp,
-  ThumbsDown,
-  LayoutDashboard,
-  ChevronDown,
-  Zap,
-  Sparkles,
-  Award,
-  TrendingDown,
-  Shield
-} from 'lucide-react';
-import { Line } from 'react-chartjs-2';
+  ChevronDown} from 'lucide-react';
 import { ChartData, ChartOptions } from 'chart.js';
-import { getAlerts, createAlert, AlertLog as APIAlertLog, getTechnicians, Technician, predictStatus, getSensorData, SensorData, updateAlert } from '../utils/api';
+import { getAlerts, getTechnicians, Technician, predictStatus, getSensorData, SensorData, updateAlert, sendEmail } from '../utils/api';
 import Toast from '../components/Toast';
 
 // --- Types & Interfaces ---
@@ -274,7 +259,7 @@ const Alerts = () => {
           },
           {
             id: 'LOG-002',
-            assetId: 'Pump P-12',
+            assetId: 'Ventilateur C07',
             timestamp: '25m ago',
             exactTime: '10:15 AM',
             actualTimestamp: new Date(Date.now() - 25 * 60000).toISOString(),
@@ -619,10 +604,60 @@ const Alerts = () => {
           <div className="bg-white dark:bg-ocp-cardDark rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 overflow-hidden animate-fade-in">
 
             {/* Card Header */}
-            <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5">
-              <p className="text-sm text-slate-500">
-                Asset: <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">{selectedAlert.assetId}</span>
-              </p>
+            <div className="p-6 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-white/5 flex items-center justify-between">
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                Ventilateur C07
+              </h2>
+              <button
+                onClick={async () => {
+                  // Ask for confirmation before closing
+                  const confirmed = window.confirm(
+                    'Are you sure you want to close this alert?\n\n' +
+                    'This action will mark the alert as resolved and remove it from the active alerts list.'
+                  );
+
+                  if (!confirmed) {
+                    return; // User cancelled, do nothing
+                  }
+
+                  try {
+                    // Close the alert
+                    if (selectedAlert?.id) {
+                      await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
+                    }
+
+                    // Refresh alerts list
+                    const alertsData = await getAlerts();
+                    const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
+                      id: alert.id?.toString() || 'N/A',
+                      assetId: alert.asset_id,
+                      timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
+                      exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
+                      actualTimestamp: alert.timestamp,
+                      temp: alert.temperature,
+                      vibration: alert.vibration,
+                      severity: alert.severity,
+                      typeDetail: alert.type_detail,
+                      aiDiagnosis: alert.ai_diagnosis,
+                      technicianName: alert.technician_name,
+                      technicianRole: alert.technician_role,
+                    }));
+                    setData(transformedAlerts);
+
+                    // Clear selection
+                    setSelectedAlert(null);
+
+                    setToast({ message: 'Alert closed successfully!', type: 'success' });
+                  } catch (error) {
+                    console.error('Error closing alert:', error);
+                    setToast({ message: 'Failed to close alert. Please try again.', type: 'error' });
+                  }
+                }}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-md shadow-red-500/30 transition-all active:scale-95 flex items-center gap-2"
+              >
+                <CheckCircle2 size={14} />
+                Close Alert
+              </button>
             </div>
 
             {/* Card Body */}
@@ -855,28 +890,86 @@ const Alerts = () => {
                 </div>
               )}
 
-              <button
-                onClick={() => {
-                  // Get the selected technician's phone number
-                  const selectedTech = selectedTechnicianId
-                    ? technician.allTechnicians.find(t => t.id === selectedTechnicianId)
-                    : aiRecommendation?.allTechnicians[0];
+              {/* Contact Buttons */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Email Button */}
+                <button
+                  onClick={async () => {
+                    const selectedTech = selectedTechnicianId
+                      ? technician.allTechnicians.find(t => t.id === selectedTechnicianId)
+                      : aiRecommendation?.allTechnicians[0];
 
-                  console.log('Selected technician:', selectedTech);
-
-                  if (selectedTech && selectedAlert) {
-                    // Format phone number for WhatsApp (remove spaces, dashes, etc.)
-                    let phoneNumber = selectedTech.phone_number.replace(/\D/g, '');
-
-                    // Add Morocco country code if not present
-                    if (!phoneNumber.startsWith('212') && phoneNumber.length === 10) {
-                      phoneNumber = '212' + phoneNumber;
+                    if (selectedTech && selectedAlert) {
+                      try {
+                        // Try to send email via backend API
+                        await sendEmail({
+                          to_email: selectedTech.email || '',
+                          subject: `URGENT: ${selectedAlert.assetId} - Maintenance Required`,
+                          body: `Dear ${selectedTech.first_name},\n\n` +
+                            `URGENT ALERT - Immediate Attention Required\n\n` +
+                            `Asset: ${selectedAlert.assetId}\n` +
+                            `Location: Ventilator Area - Section C-07\n` +
+                            `Issue: ${selectedAlert.typeDetail || 'Critical condition detected'}\n` +
+                            `Severity: ${selectedAlert.severity}\n` +
+                            `Temperature: ${selectedAlert.temp}°C\n` +
+                            `Vibration: ${selectedAlert.vibration} mm/s\n\n` +
+                            `Please respond immediately and proceed to the location as soon as possible.\n\n` +
+                            `Best regards,\n` +
+                            `AURA Maintenance System`,
+                          tech_name: `${selectedTech.first_name} ${selectedTech.last_name}`,
+                          alert_details: {
+                            asset_id: selectedAlert.assetId,
+                            severity: selectedAlert.severity,
+                            temperature: selectedAlert.temp,
+                            vibration: selectedAlert.vibration,
+                            issue: selectedAlert.typeDetail || 'Critical condition detected'
+                          }
+                        });
+                        setToast({ message: 'Email sent successfully!', type: 'success' });
+                      } catch (error) {
+                        console.error('Failed to send email via API, falling back to mailto:', error);
+                        // Fallback to mailto link
+                        const subject = encodeURIComponent(`URGENT: ${selectedAlert.assetId} - Maintenance Required`);
+                        const body = encodeURIComponent(
+                          `Dear ${selectedTech.first_name},\n\n` +
+                          `URGENT ALERT - Immediate Attention Required\n\n` +
+                          `Asset: ${selectedAlert.assetId}\n` +
+                          `Location: Ventilator Area - Section C-07\n` +
+                          `Issue: ${selectedAlert.typeDetail || 'Critical condition detected'}\n` +
+                          `Severity: ${selectedAlert.severity}\n` +
+                          `Temperature: ${selectedAlert.temp}°C\n` +
+                          `Vibration: ${selectedAlert.vibration} mm/s\n\n` +
+                          `Please respond immediately and proceed to the location as soon as possible.\n\n` +
+                          `Best regards,\n` +
+                          `AURA Maintenance System`
+                        );
+                        
+                        const mailtoUrl = `mailto:${selectedTech.email || ''}?subject=${subject}&body=${body}`;
+                        window.location.href = mailtoUrl;
+                      }
+                    } else {
+                      setToast({ message: 'Unable to send email. Please try again.', type: 'error' });
                     }
+                  }}
+                  className="py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-lg shadow-blue-500/30 transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <Send size={18} /> Email
+                </button>
 
-                    console.log('Formatted phone number:', phoneNumber);
+                {/* WhatsApp Button */}
+                <button
+                  onClick={() => {
+                    const selectedTech = selectedTechnicianId
+                      ? technician.allTechnicians.find(t => t.id === selectedTechnicianId)
+                      : aiRecommendation?.allTechnicians[0];
 
-                    // Create simple urgent message
-                    const message = `URGENT
+                    if (selectedTech && selectedAlert) {
+                      let phoneNumber = selectedTech.phone_number.replace(/\D/g, '');
+                      if (!phoneNumber.startsWith('212') && phoneNumber.length === 10) {
+                        phoneNumber = '212' + phoneNumber;
+                      }
+
+                      const message = `URGENT
 
 ${selectedAlert.assetId} needs immediate attention.
 
@@ -884,78 +977,19 @@ Ventilator Area - Section C-07
 
 Please come as soon as possible.`;
 
-                    // Create WhatsApp link
-                    const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
+                      const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
+                      const newWindow = window.open(whatsappUrl, '_blank');
 
-                    console.log('WhatsApp URL:', whatsappUrl);
-
-                    // Open WhatsApp in a new tab
-                    const newWindow = window.open(whatsappUrl, '_blank');
-
-                    if (!newWindow) {
-                      alert('Please allow popups for this site to open WhatsApp. Or copy this link: ' + whatsappUrl);
-                    }
-                  } else {
-                    console.error('Missing technician or alert data');
-                    alert('Unable to contact technician. Please try again.');
-                  }
-                }}
-                className="w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl shadow-lg shadow-green-500/30 transition-all active:scale-95 flex items-center justify-center gap-2"
-              >
-                <Send size={18} /> Contact Technician via WhatsApp
-              </button>
-
-              {/* Close Alert Button - Moved to Bottom */}
-              <div className="flex justify-center mt-4">
-                <button
-                  onClick={async () => {
-                    // Ask for confirmation before closing
-                    const confirmed = window.confirm(
-                      'Are you sure you want to close this alert?\n\n' +
-                      'This action will mark the alert as resolved and remove it from the active alerts list.'
-                    );
-
-                    if (!confirmed) {
-                      return; // User cancelled, do nothing
-                    }
-
-                    try {
-                      // Close the alert
-                      if (selectedAlert?.id) {
-                        await updateAlert(parseInt(selectedAlert.id), { status: 'resolved' });
+                      if (!newWindow) {
+                        alert('Please allow popups for this site to open WhatsApp. Or copy this link: ' + whatsappUrl);
                       }
-
-                      // Refresh alerts list
-                      const alertsData = await getAlerts();
-                      const transformedAlerts: AlertLog[] = alertsData.map((alert) => ({
-                        id: alert.id?.toString() || 'N/A',
-                        assetId: alert.asset_id,
-                        timestamp: alert.timestamp ? formatTimestamp(alert.timestamp) : 'Now',
-                        exactTime: alert.timestamp ? formatExactTime(alert.timestamp) : 'Now',
-                        actualTimestamp: alert.timestamp,
-                        temp: alert.temperature,
-                        vibration: alert.vibration,
-                        severity: alert.severity,
-                        typeDetail: alert.type_detail,
-                        aiDiagnosis: alert.ai_diagnosis,
-                        technicianName: alert.technician_name,
-                        technicianRole: alert.technician_role,
-                      }));
-                      setData(transformedAlerts);
-
-                      // Clear selection
-                      setSelectedAlert(null);
-
-                      setToast({ message: 'Alert closed successfully!', type: 'success' });
-                    } catch (error) {
-                      console.error('Error closing alert:', error);
-                      setToast({ message: 'Failed to close alert. Please try again.', type: 'error' });
+                    } else {
+                      alert('Unable to contact technician. Please try again.');
                     }
                   }}
-                  className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-md shadow-red-500/30 transition-all active:scale-95 flex items-center gap-2"
+                  className="py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl shadow-lg shadow-green-500/30 transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
-                  <CheckCircle2 size={14} />
-                  Close Alert
+                  <Send size={18} /> WhatsApp
                 </button>
               </div>
             </div>
