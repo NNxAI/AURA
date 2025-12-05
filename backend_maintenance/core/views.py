@@ -21,7 +21,8 @@ from .serializers import (
     NewFailureEventSerializer, 
     AlertSerializer,
     SensorDataSerializer,
-    ReportDataSerializer
+    ReportDataSerializer,
+    FailureEventSerializer
 )
 from .models import (
     MaintenancePersonnel,  
@@ -536,6 +537,61 @@ class NewFailureEventViewSet(viewsets.ModelViewSet):
     serializer_class = NewFailureEventSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
+
+
+class FailureEventViewSet(viewsets.ModelViewSet):
+    """ViewSet for historical failure events (from Excel data)"""
+    queryset = FailureEvent.objects.all().order_by('-start_time')
+    serializer_class = FailureEventSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def all_failures_api(request):
+    """
+    Combined endpoint returning both historical failures (Excel) and 
+    manually reported failures (NewFailureEvent) in a unified format.
+    """
+    # Get historical failures from Excel
+    historical = FailureEvent.objects.all().order_by('-start_time')
+    historical_data = [{
+        'id': f'hist_{f.id}',
+        'failure_type': f.failure_type,
+        'description': f.description or '',
+        'start_time': f.start_time.isoformat() if f.start_time else None,
+        'end_time': f.end_time.isoformat() if f.end_time else None,
+        'source': 'historical',
+        'integrated_in_training': True,
+        'confidence_score': 1.0,
+    } for f in historical]
+    
+    # Get manually reported failures
+    manual = NewFailureEvent.objects.all().order_by('-created_at')
+    manual_data = [{
+        'id': f'new_{f.id}',
+        'failure_type': f.failure_type,
+        'description': f.description or '',
+        'start_time': f.start_time.isoformat() if f.start_time else None,
+        'end_time': f.end_time.isoformat() if f.end_time else None,
+        'source': f.source,
+        'integrated_in_training': f.integrated_in_training,
+        'confidence_score': f.confidence_score,
+        'created_at': f.created_at.isoformat() if f.created_at else None,
+    } for f in manual]
+    
+    # Combine and sort by start_time (newest first)
+    all_failures = historical_data + manual_data
+    all_failures.sort(key=lambda x: x['start_time'] or '', reverse=True)
+    
+    return Response({
+        'total': len(all_failures),
+        'historical_count': len(historical_data),
+        'manual_count': len(manual_data),
+        'results': all_failures
+    })
+
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')

@@ -1,136 +1,232 @@
-# 🤖 AURA - Maintenance Prédictive avec RNN/LSTM
+# AURA - Automated Unified Risk Analysis
 
-Système intelligent de détection de pannes pour ventilateurs industriels OCP.
+**AURA** is a predictive maintenance platform for industrial equipment, specifically designed for conveyor belt motor monitoring in phosphate mining operations.
 
-## 🚀 Quick Start
-
-```bash
-# 1. Installation
-cd backend_maintenance
-pip install -r requirements.txt
-
-# 2. Ingestion données
-python manage.py ingest_full_data \
-  --sensors "OCP Docs/Dataframemin.csv" \
-  --failures "OCP Docs/Suivi_des_arrets.xlsx"
-
-# 3. Entraînement RNN
-python manage.py train_rnn
-
-# 4. Tests
-cd ..
-python test_rnn_model.py
-
-# 5. Lancer le serveur
-cd backend_maintenance
-python manage.py runserver
-```
-
-## 📊 Modèles Disponibles
-
-| Modèle | Endpoint | Précision | Warm-up |
-|--------|----------|-----------|---------|
-| **RNN/LSTM** | `/api/predict-rnn/` | 88% | 10 lectures |
-| Random Forest | `/api/predict/` | 85% | Non |
-
-**Recommandé**: RNN/LSTM pour la production
-
-## 🎯 API Usage
-
-```bash
-curl -X POST http://localhost:8000/api/predict-rnn/ \
-  -H "Content-Type: application/json" \
-  -d '{
-    "current_intensity": 28.5,
-    "temperature_motor": 75.0,
-    "temperature_opposite": 73.2,
-    "vibration_motor": 4.2,
-    "vibration_opposite": 3.8,
-    "opening_flaps": 85.0
-  }'
-```
-
-## 📚 Documentation
-
-- **[INDEX.md](INDEX.md)** - Guide complet et troubleshooting
-- **[QUICK_START_RNN.md](QUICK_START_RNN.md)** - Installation détaillée
-- **[RNN_IMPLEMENTATION.md](RNN_IMPLEMENTATION.md)** - Architecture technique
-- **[EXAMPLE_USAGE.md](EXAMPLE_USAGE.md)** - Exemples de code
-
-## 🔧 Commandes Utiles
-
-```bash
-# Statut modèle
-python rnn_utils.py status
-
-# Tests
-python test_rnn_model.py
-
-# Comparer modèles
-python rnn_utils.py compare
-```
-
-## 🏗️ Architecture RNN
-
-```
-Input (10 timesteps × 18 features)
-    ↓
-LSTM(128) + Dropout + BatchNorm
-LSTM(64)  + Dropout + BatchNorm
-LSTM(32)  + Dropout + BatchNorm
-    ↓
-Dense(64) + Dropout
-Dense(32) + Dropout
-    ↓
-Output (MM, NORMAL)
-```
-
-## ✅ Features
-
-- ✅ 6 capteurs industriels (amp, temp, vib)
-- ✅ Détection précoce de pannes MM
-- ✅ Mémoire temporelle (10 timesteps)
-- ✅ Alertes automatiques + technicien
-- ✅ Diagnostic IA via LLM
-- ✅ Dashboard temps réel
-- ✅ WebSocket streaming
-- ✅ Export PDF rapports
-
-## 🐛 Troubleshooting
-
-```bash
-# TensorFlow manquant?
-pip install tensorflow
-
-# Modèle non chargé?
-python manage.py train_rnn
-
-# Vérifier tout
-python test_rnn_model.py
-```
-
-## 📦 Structure
+## 🏗️ Project Structure
 
 ```
 AURA/
-├── backend_maintenance/
-│   ├── core/
-│   │   ├── management/commands/
-│   │   │   ├── train_rnn.py          # ⭐ Entraînement
-│   │   │   └── ingest_full_data.py
-│   │   ├── utils/
-│   │   │   └── rnn_predictor.py      # ⭐ Prédicteur
-│   │   ├── views.py                   # ⭐ API
-│   │   └── urls.py                    # ⭐ Routes
-│   └── requirements.txt
-├── front_end/
-├── test_rnn_model.py                  # ⭐ Tests
-├── rnn_utils.py                       # ⭐ Utilitaires
-└── README.md                          # Ce fichier
+├── backend_maintenance/     # Django API + ML Pipeline
+│   ├── config/              # Django settings, ASGI, Celery
+│   ├── core/                # Main application (models, views, ML)
+│   │   ├── management/commands/    # CLI commands (training, simulation)
+│   │   ├── ml_models/              # Trained model artifacts (.pkl)
+│   │   ├── services/               # Prediction services
+│   │   └── utils/                  # Data cleaning utilities
+│   ├── OCP_Docs/            # OCP sensor documentation
+│   └── docker-compose.yml   # Full stack deployment
+├── front_end/               # React/TypeScript dashboard
+│   ├── components/          # Reusable UI components
+│   ├── pages/               # Application pages
+│   └── utils/               # API client utilities
+├── ARCHITECTURE.md          # System architecture documentation
+└── MODEL_EVOLUTION.md       # ML model development history
 ```
-
-⭐ = Fichiers RNN/LSTM
 
 ---
 
-**Production Ready** ✅ | **TensorFlow 2.13+** | **Django 4.2+** | **React 18+**
+## 🚀 Quick Start
+
+### Prerequisites
+
+- **Docker** & **Docker Compose** (for backend)
+- **Node.js 18+** & **npm** (for frontend)
+
+---
+
+## 1️⃣ Backend Setup (Docker)
+
+```bash
+# Navigate to backend directory
+cd backend_maintenance
+
+# Build and start all services
+docker compose up --build -d
+```
+
+This starts:
+| Service | Port | Description |
+|---------|------|-------------|
+| **web** | 8000 | Django API + WebSocket (Daphne) |
+| **db** | 5432 | PostgreSQL database |
+| **redis** | 6379 | Message broker |
+| **celery_worker** | - | Async task processor |
+| **celery_beat** | - | Scheduled tasks |
+
+### Verify Backend
+
+```bash
+# Check container status
+docker compose ps
+
+# View logs
+docker compose logs -f web
+
+# Test API
+curl http://localhost:8000/api/status/
+```
+
+---
+
+## 2️⃣ Load Initial Data
+
+```bash
+# Ingest historical sensor data and failure events
+docker compose exec web python manage.py ingest_full_data
+```
+
+This command:
+- Loads sensor readings from `OCP_Docs/Capteur_CourrieA.xlsx`
+- Loads failure events from `Suivi_des_arrets.xlsx`
+- Prepares training data
+
+---
+
+## 3️⃣ Train the ML Model
+
+```bash
+# Train the Linear (Logistic Regression) model
+docker compose exec web python manage.py train_linear_model
+```
+
+**Output files** (in `core/ml_models/`):
+- `linear_model.pkl` - Trained classifier
+- `linear_scaler.pkl` - Feature scaler
+- `linear_features.pkl` - Feature names list
+- `cutoff_date.txt` - Train/test split date
+
+---
+
+## 4️⃣ Frontend Setup
+
+```bash
+# Navigate to frontend directory
+cd front_end
+
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev
+```
+
+Frontend runs at: **http://localhost:5173**
+
+---
+
+## 5️⃣ Real-Time Simulation
+
+```bash
+# Start streaming sensor data simulation
+docker compose exec web python manage.py simulate_stream
+
+# Optional: faster simulation (0.1s intervals)
+docker compose exec web python manage.py simulate_stream --speed 0.1
+```
+
+---
+
+## 📊 API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/status/` | GET | System status |
+| `/api/sensors/` | GET | Sensor readings |
+| `/api/alerts/` | GET/POST | Alert management |
+| `/api/alerts/<id>/` | PATCH | Update alert status |
+| `/api/failures/` | GET | Historical failures |
+| `/api/all-failures/` | GET | Combined failure data |
+| `/api/personnel/` | GET | Maintenance staff |
+| `/api/predict/` | POST | Manual prediction |
+| `/api/retrain/` | POST | Trigger model retraining |
+
+### WebSocket Endpoints
+
+| Path | Description |
+|------|-------------|
+| `ws://localhost:8000/ws/sensors/` | Real-time sensor updates |
+| `ws://localhost:8000/ws/alerts/` | Live alert notifications |
+
+---
+
+## 🛠️ Management Commands
+
+| Command | Description |
+|---------|-------------|
+| `ingest_full_data` | Load sensor + failure data from Excel |
+| `train_linear_model` | Train the predictive model |
+| `simulate_stream` | Stream test data in real-time |
+| `incremental_retrain` | Retrain with new feedback |
+| `create_mock_model` | Generate placeholder model |
+| `get_sample_failure` | Extract sample failure event |
+
+---
+
+## 🔧 Configuration
+
+### Environment Variables
+
+Create `.env` in `backend_maintenance/`:
+
+```env
+DEBUG=True
+SECRET_KEY=your-secret-key
+DATABASE_URL=postgres://aura:aura@db:5432/aura
+REDIS_URL=redis://redis:6379/0
+GEMINI_API_KEY=your-gemini-key  # For AI diagnostics
+```
+
+### Docker Compose Services
+
+```yaml
+services:
+  web:
+    ports: ["8000:8000"]
+  db:
+    environment:
+      POSTGRES_DB: aura
+      POSTGRES_USER: aura
+      POSTGRES_PASSWORD: aura
+  redis: ...
+  celery_worker: ...
+  celery_beat: ...
+```
+
+---
+
+## 📖 Additional Documentation
+
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** - System design & data flow
+- **[MODEL_EVOLUTION.md](./MODEL_EVOLUTION.md)** - ML model development history
+- **[LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed model specification
+
+---
+
+## 🧪 Testing
+
+```bash
+# Backend tests
+docker compose exec web python manage.py test
+
+# Frontend tests
+cd front_end && npm test
+```
+
+---
+
+## 🛑 Shutdown
+
+```bash
+# Stop all services
+cd backend_maintenance
+docker compose down
+
+# Stop and remove volumes (⚠️ deletes database)
+docker compose down -v
+```
+
+---
+
+## 📜 License
+
+MIT License - Built for OCP (Office Chérifien des Phosphates)

@@ -4,7 +4,8 @@ import {
   Send,
   History,
   CheckCircle2,
-  ChevronDown} from 'lucide-react';
+  ChevronDown
+} from 'lucide-react';
 import { ChartData, ChartOptions } from 'chart.js';
 import { getAlerts, getTechnicians, Technician, predictStatus, getSensorData, SensorData, updateAlert, sendEmail } from '../utils/api';
 import Toast from '../components/Toast';
@@ -590,6 +591,7 @@ const Alerts = () => {
   return (
     <div className="relative min-h-full pb-10 animate-fade-in font-sans">
 
+
       {/* --- Header --- Only show when there are alerts */}
       {selectedAlert && (
         <div className="mb-6">
@@ -597,6 +599,7 @@ const Alerts = () => {
           <p className="text-slate-500 dark:text-slate-400 mt-1">Real-time alert and intelligent dispatch system.</p>
         </div>
       )}
+
 
       {/* --- Alert Details Card (Centered) --- */}
       <div className="max-w-5xl mx-auto">
@@ -662,13 +665,13 @@ const Alerts = () => {
 
             {/* Card Body */}
             <div className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-
-                {/* Metrics Section */}
-                <div className="space-y-6">
-                  <div>
+              <div className="space-y-6">
+                {/* Top Row: Anomaly and Detection Time side-by-side */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Anomaly Section */}
+                  <div className="flex flex-col">
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Anomaly</h3>
-                    <div className={`p-4 rounded-xl border ${selectedAlert.severity === 'Critical' ? 'bg-red-50 border-red-100 dark:bg-red-900/20' : 'bg-amber-50 border-amber-100 dark:bg-amber-900/20'}`}>
+                    <div className={`flex-1 p-4 rounded-xl border flex flex-col justify-center ${selectedAlert.severity === 'Critical' ? 'bg-red-50 border-red-100 dark:bg-red-900/20' : 'bg-amber-50 border-amber-100 dark:bg-amber-900/20'}`}>
                       <div className="flex items-center gap-2 text-slate-500 mb-1">
                         <AlertTriangle size={14} />
                         <span className="text-xs font-bold">TYPE</span>
@@ -678,14 +681,12 @@ const Alerts = () => {
                       </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Diagnosis Section */}
-                <div className="space-y-6">
-                  <div>
+                  {/* Detection Time Section */}
+                  <div className="flex flex-col">
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Detection Time</h3>
-                    <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                      <div className="flex items-center gap-3">
+                    <div className="flex-1 bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center">
+                      <div className="flex items-center gap-3 w-full">
                         <div className="w-3 h-3 rounded-full bg-red-500 border-2 border-white dark:border-slate-800 shadow-sm"></div>
                         <div>
                           <p className="text-xs font-bold text-slate-400 mb-0.5">Date</p>
@@ -707,7 +708,10 @@ const Alerts = () => {
                       </div>
                     </div>
                   </div>
+                </div>
 
+                {/* Bottom Row: AI Context full-width */}
+                <div>
                   <div className="bg-blue-50 dark:bg-blue-900/10 p-4 rounded-xl border border-blue-100 dark:border-blue-800/30">
                     <div className="flex gap-3">
                       <div className="mt-0.5"><History className="text-blue-500" size={16} /></div>
@@ -943,7 +947,7 @@ const Alerts = () => {
                           `Best regards,\n` +
                           `AURA Maintenance System`
                         );
-                        
+
                         const mailtoUrl = `mailto:${selectedTech.email || ''}?subject=${subject}&body=${body}`;
                         window.location.href = mailtoUrl;
                       }
