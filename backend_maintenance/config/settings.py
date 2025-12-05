@@ -93,15 +93,11 @@ CHANNEL_LAYERS = {
 
 import os
 
-# ON FORCE POSTGRESQL (On supprime le if/else pour éviter les erreurs)
+# SQLite Database for local development
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('POSTGRES_DB', 'aura_db'),
-        'USER': os.environ.get('POSTGRES_USER', 'aura_user'),
-        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'aura_password'), # ou ton mot de passe réel
-        'HOST': os.environ.get('POSTGRES_HOST', 'db'), # 'db' est le nom du service Docker
-        'PORT': '5432',
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
 
@@ -152,11 +148,27 @@ CELERY_BROKER_URL = 'redis://redis:6379/0' # On utilisera un conteneur Redis
 CELERY_RESULT_BACKEND = 'redis://redis:6379/0'
 CELERY_TIMEZONE = 'UTC'
 
+# Celery Beat Schedule for Predictive Maintenance
+CELERY_BEAT_SCHEDULE = {
+    'predictive-maintenance-scan': {
+        'task': 'core.tasks.run_maintenance_scan',
+        'schedule': 60.0,
+    },
+}
+
 # Configuration CORS
 CORS_ALLOW_ALL_ORIGINS = True
 
 # Allow WebSocket connections from frontend
 ALLOWED_HOSTS = ['*']  # For development only
 
-# Allow WebSocket connections from frontend
-ALLOWED_HOSTS = ['*']  # For development only
+# REST Framework Configuration
+REST_FRAMEWORK = {
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+    'DEFAULT_AUTHENTICATION_CLASSES': [],
+}
+
+# Disable CSRF for API endpoints
+CSRF_TRUSTED_ORIGINS = ['http://localhost:3001', 'http://localhost:3000', 'http://127.0.0.1:3001', 'http://127.0.0.1:3000']

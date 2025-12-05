@@ -67,5 +67,18 @@ services:
       - POSTGRES_HOST=db
       - CELERY_BROKER_URL=redis://redis:6379/0
 
+  # 6. SERVICE ML TRAINING (pour entraîner les modèles)
+  ml_trainer:
+    build: .
+    command: python manage.py train_ensemble
+    volumes:
+      - .:/app
+    depends_on:
+      - db
+    environment:
+      - DB_ENGINE=django.db.backends.sqlite3
+    profiles:
+      - training
+
 volumes:
   postgres_data:

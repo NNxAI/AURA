@@ -218,6 +218,28 @@ export async function getReportData(): Promise<ReportData> {
   return fetchAPI('/report-data/');
 }
 
+// Email API
+export interface SendEmailPayload {
+  to_email: string;
+  subject: string;
+  body: string;
+  tech_name: string;
+  alert_details: {
+    asset_id: string;
+    severity: string;
+    temperature: number;
+    vibration: number;
+    issue: string;
+  };
+}
+
+export async function sendEmail(payload: SendEmailPayload): Promise<{ success: boolean; message: string }> {
+  return fetchAPI('/send-email/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export default {
   predictStatus,
   getTechnicians,
@@ -232,4 +254,5 @@ export default {
   getSensorData,
   getLiveData,
   getReportData,
+  sendEmail,
 };

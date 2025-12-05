@@ -1,6 +1,7 @@
 pandas
 numpy
 scikit-learn
+imbalanced-learn
 joblib
 Django
 djangorestframework
@@ -15,3 +16,6 @@ requests
 channels>=4.0.0
 channels-redis>=4.1.0
 daphne>=4.0.0
+imbalanced-learn
+tensorflow>=2.13.0
+keras>=2.13.0

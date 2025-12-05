@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
-import Overview from './pages/Overview';
 import Timeline from './pages/Timeline';
 import Alerts from './pages/Alerts';
 import HumanResources from './pages/HumanResources';
@@ -135,7 +134,7 @@ const AppContent = () => {
           {/* Page Routes */}
           <div className="flex-1 w-full">
             <Routes>
-              <Route path="/" element={<Overview language={language} />} />
+              <Route path="/" element={<Timeline language={language} />} />
               <Route path="/timeline" element={<Timeline language={language} />} />
               <Route path="/alerts" element={<Alerts language={language} />} />
               <Route path="/hr" element={<HumanResources language={language} />} />

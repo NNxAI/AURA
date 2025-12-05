@@ -55,6 +55,11 @@ class NewFailureEvent(models.Model):
     failure_type = models.CharField(max_length=100, default='AUTRE', db_index=True, verbose_name="Type (ex: MM)")
     description = models.TextField(blank=True, null=True, verbose_name="Observation")
     
+    # Champs pour retraining automatique
+    source = models.CharField(max_length=50, default='manual', verbose_name="Source (manual/auto)")
+    confidence_score = models.FloatField(default=0.5, verbose_name="Score de confiance validation")
+    integrated_in_training = models.BooleanField(default=False, verbose_name="Déjà intégré dans le training")
+    
     # On garde juste created_at pour savoir QUAND l'utilisateur l'a ajouté (pour le tri)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -87,6 +92,8 @@ class Alert(models.Model):
         ('pending', 'Pending'),
         ('assigned', 'Assigned'),
         ('resolved', 'Resolved'),
+        ('validated', 'Validated'),  # Nouvelle: alerte confirmée vraie panne
+        ('rejected', 'Rejected'),    # Nouvelle: fausse alerte
     ]
 
     asset_id = models.CharField(max_length=100)
@@ -144,3 +151,60 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return f"{self.sender}: {self.text[:50]}..."
+
+class AutoencoderModel(models.Model):
+    """
+    Modèle Autoencoder pour détection d'anomalies et prédiction RUL (Remaining Useful Life).
+    """
+    name = models.CharField(max_length=100, default='autoencoder_v1')
+    trained_date = models.DateTimeField(auto_now_add=True)
+    
+    # Paramètres du modèle
+    input_dim = models.IntegerField(default=18)
+    encoding_dim = models.IntegerField(default=8)
+    epochs = models.IntegerField(default=100)
+    batch_size = models.IntegerField(default=32)
+    
+    # Métriques de performance
+    reconstruction_error_threshold = models.FloatField(default=0.05)
+    mean_reconstruction_error = models.FloatField(null=True, blank=True)
+    
+    # Chemin vers le modèle sauvegardé
+    model_path = models.CharField(max_length=255, blank=True)
+    
+    # Actif ou non
+    is_active = models.BooleanField(default=False)
+    
+    class Meta:
+        ordering = ['-trained_date']
+    
+    def __str__(self):
+        return f"Autoencoder {self.name} - {self.trained_date.strftime('%Y-%m-%d')}"
+
+class RULPrediction(models.Model):
+    """
+    Prédiction de la durée avant panne (Remaining Useful Life).
+    """
+    timestamp = models.DateTimeField(auto_now_add=True)
+    
+    # Données capteurs au moment de la prédiction
+    sensor_data = models.JSONField()
+    
+    # Prédiction RUL
+    rul_hours = models.FloatField(verbose_name="Heures avant panne")
+    rul_days = models.FloatField(verbose_name="Jours avant panne")
+    
+    # Confiance de la prédiction
+    confidence = models.FloatField()
+    
+    # Erreur de reconstruction (anomaly score)
+    reconstruction_error = models.FloatField()
+    
+    # Modèle utilisé
+    model_used = models.ForeignKey(AutoencoderModel, on_delete=models.SET_NULL, null=True)
+    
+    class Meta:
+        ordering = ['-timestamp']
+    
+    def __str__(self):
+        return f"RUL: {self.rul_hours:.1f}h ({self.rul_days:.1f}j) - {self.timestamp.strftime('%Y-%m-%d %H:%M')}"
