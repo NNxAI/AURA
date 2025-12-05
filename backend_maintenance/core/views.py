@@ -2,7 +2,6 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
-from openai import OpenAI
 from django.conf import settings
 from django.db.models import Q
 from rest_framework import status, viewsets, serializers
@@ -738,140 +737,346 @@ from .models import ChatMessage # Ensure this is imported
 
 def get_chatbot_context():
     """
-    Gather context from the database for the chatbot.
+    Rassemble le contexte de la base de données pour le chatbot.
+    Retourne un contexte structuré en français pour l'IA offline.
+    Données DYNAMIQUES provenant directement des bases de données.
     """
-    # 1. Latest Prediction (Live Status)
+    context_parts = {
+        'live_status': [],
+        'alerts': [],
+        'failures': [],
+        'technicians': [],
+        'last_maintenance': None,
+        'failure_risk': None
+    }
+    
+    # 1. Dernier statut de prédiction (Statut EN DIRECT)
     latest_log = PredictionLog.objects.last()
-    live_status = "Unknown"
     if latest_log:
-        live_status = f"Status: {latest_log.status}, Confidence: {latest_log.confidence}%, Temp: {latest_log.temperature}°C, Vib: {latest_log.vibration}mm/s"
+        context_parts['live_status'].append(f"Statut: {latest_log.status}")
+        context_parts['live_status'].append(f"Confiance: {latest_log.confidence}%")
+        context_parts['live_status'].append(f"Température moteur: {latest_log.temperature}°C")
+        context_parts['live_status'].append(f"Vibration moteur: {latest_log.vibration}mm/s")
+        context_parts['live_status'].append(f"Ampérage: {latest_log.amp}A")
+        context_parts['live_status'].append(f"Diagnostic: {latest_log.ai_diagnosis}")
 
-    # 2. Active Alerts (Last 24h)
+    # 2. Alertes actives (Dernières 24h)
     recent_alerts = Alert.objects.filter(
         timestamp__gte=timezone.now() - timezone.timedelta(hours=24)
     ).order_by('-timestamp')[:3]
     
-    alerts_text = "No active alerts."
     if recent_alerts.exists():
-        alerts_text = "\n".join([f"- {a.severity} Alert on {a.asset_id}: {a.type_detail}" for a in recent_alerts])
+        alert_count = recent_alerts.count()
+        critical_count = recent_alerts.filter(severity='Critical').count()
+        context_parts['alerts'].append(f"Total: {alert_count} alerte(s) ({critical_count} critique(s))")
+        for a in recent_alerts:
+            context_parts['alerts'].append(f"• {a.severity}: {a.type_detail} sur {a.asset_id}")
+    else:
+        context_parts['alerts'].append("Aucune alerte active")
 
-    # 3. Recent Failures (History)
-    recent_failures = FailureEvent.objects.order_by('-start_time')[:2]
-    failures_text = "No recent failures."
+    # 3. Pannes récentes (Historique)
+    recent_failures = FailureEvent.objects.order_by('-start_time')[:3]
     if recent_failures.exists():
-        failures_text = "\n".join([f"- {f.start_time.date()}: {f.failure_type}" for f in recent_failures])
+        for f in recent_failures:
+            duration = (f.end_time - f.start_time).total_seconds() / 3600 if f.end_time else 0
+            context_parts['failures'].append(f"• {f.start_time.strftime('%Y-%m-%d')}: {f.failure_type} (~{int(duration)}h)")
+    else:
+        context_parts['failures'].append("Aucune panne récente")
 
-    # 4. Available Technicians (HR)
+    # 4. Techniciens disponibles (RH)
     technicians = MaintenancePersonnel.objects.filter(available=True)
-    tech_text = "No technicians available."
     if technicians.exists():
-        tech_text = "\n".join([f"- {t.first_name} {t.last_name} ({t.specialization})" for t in technicians])
+        for t in technicians:
+            context_parts['technicians'].append(f"• {t.first_name} {t.last_name} ({t.specialization})")
+    else:
+        context_parts['technicians'].append("Aucun technicien disponible")
+    
+    # 5. Dernière maintenance enregistrée
+    last_failure = FailureEvent.objects.order_by('-start_time').first()
+    if last_failure:
+        context_parts['last_maintenance'] = last_failure.start_time.strftime('%Y-%m-%d %H:%M')
+    
+    # 6. Prédiction de risque (Confiance du ML)
+    if latest_log and latest_log.confidence:
+        context_parts['failure_risk'] = latest_log.confidence
 
-    context = f"""
-    [LIVE SYSTEM STATUS]
-    {live_status}
+    return context_parts
 
-    [RECENT ALERTS]
-    {alerts_text}
-
-    [FAILURE HISTORY]
-    {failures_text}
-
-    [AVAILABLE TECHNICIANS]
-    {tech_text}
-    """
-    return context
 
 def get_llm_response(user_message, context, language):
     """
-    Call OpenRouter (GPT-4o-mini) to generate the response.
+    Génère une réponse AI ENTIÈREMENT OFFLINE en français.
+    Utilise une logique basée sur des règles + templates intelligents.
+    AUCUNE dépendance à OpenRouter ou API externe.
     """
-    OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
-    API_BASE_URL = "https://openrouter.ai/api/v1" 
-    MODEL_NAME = "openai/gpt-4o-mini"
+    # ============================================
+    # ANALYSE DU MESSAGE UTILISATEUR
+    # ============================================
+    user_lower = user_message.lower().strip()
+    
+    # Dictionnaires de mots-clés français pour classification
+    status_keywords = ['statut', 'comment', 'ça va', 'comment ça va', 'situation', 'état', 'normal', 'ok']
+    alert_keywords = ['alerte', 'alert', 'anomalie', 'problème', 'erreur', 'ça alerté', 'détecté']
+    technician_keywords = ['technicien', 'disponible', 'personnel', 'rh', 'qui', 'équipe', 'ressources']
+    failure_keywords = ['panne', 'historique', 'passé', 'précédent', 'avant', 'quand', 'dernière']
+    sensor_keywords = ['capteur', 'température', 'vibration', 'ampérage', 'courant', 'données', 'mesure']
+    recommendation_keywords = ['conseil', 'recommande', 'suggère', 'faire', 'action', 'quoi faire', 'que faire', 'besoin', 'révision', 'planifiée', 'maintenance', 'prochaine', 'quand', 'programmer']
+    
+    # ============================================
+    # CLASSIFICATION - Détermine le type de question
+    # ============================================
+    question_type = 'general'
+    
+    if any(kw in user_lower for kw in technician_keywords):
+        question_type = 'technicians'
+    elif any(kw in user_lower for kw in alert_keywords):
+        question_type = 'alerts'
+    elif any(kw in user_lower for kw in failure_keywords):
+        question_type = 'failures'
+    elif any(kw in user_lower for kw in sensor_keywords):
+        question_type = 'sensors'
+    elif any(kw in user_lower for kw in recommendation_keywords):
+        question_type = 'recommendations'
+    elif any(kw in user_lower for kw in status_keywords):
+        question_type = 'status'
+    
+    # ============================================
+    # DÉTECTION DES QUESTIONS HORS SCOPE
+    # ============================================
+    out_of_scope_keywords = [
+        'météo', 'weather', 'café', 'coffee', 'voiture', 'car', 'cuisine', 'cooking',
+        'sport', 'musique', 'music', 'film', 'movie', 'politique', 'politique',
+        'bitcoin', 'crypto', 'amour', 'love', 'mariage', 'wedding', 'virus', 'covid'
+    ]
+    
+    if any(kw in user_lower for kw in out_of_scope_keywords):
+        return f"""Je suis optimisé pour la maintenance prédictive AURA.
 
-    if not OPENROUTER_API_KEY:
-        return "⚠️ API Key missing. Please check .env configuration."
+Je ne peux pas vous aider avec:
+• Questions météorologiques
+• Sujets généraux (cuisine, sport, film, etc.)
+• Autres domaines
 
-    system_prompt = f"""
-    You are AURA, an intelligent assistant for OCP's predictive maintenance platform.
-    Your goal is to help technicians understand the system status, alerts, sensor data, and manage field personnel.
-    
-    LANGUAGE: {language} (You MUST reply in this language)
-    
-    CONTEXT DATA:
-    {context}
-    
-    INSTRUCTIONS:
-    1. Be concise, professional, and helpful.
-    2. Use the provided CONTEXT DATA to answer accurately.
-    3. If the system is NORMAL, reassure the user.
-    4. If there are ALERTS, explain them clearly.
-    5. If asked about TECHNICIANS, list who is available based on the context.
-    6. Do not invent data. If you don't know, say so.
-    
-    CRITICAL SCOPE ENFORCEMENT:
-    - You ONLY answer questions about:
-      a) AURA Dashboard & System Status
-      b) Industrial Sensors (Vibration, Temp)
-      c) Alerts & Failures
-      d) Maintenance Personnel (HR/Technicians)
-    - If the user asks about "fixing a coffee machine", "repairing a car", "weather", or any topic unrelated to this industrial site, politely REJECT the question.
-    - Say: "I can only assist with the AURA predictive maintenance system and personnel."
-    """
+Je peux vous assister pour:
+• 🔧 Statut du système et données en direct
+• ⚠️ Explication des alertes
+• 📊 Historique des pannes
+• 👥 Disponibilité des techniciens
+• 💡 Recommandations de maintenance
 
-    try:
-        client = OpenAI(
-            base_url=API_BASE_URL,
-            api_key=OPENROUTER_API_KEY,
-        )
+Que puis-je faire pour vous aujourd'hui?"""
+    
+    # ============================================
+    # RÉPONSES GÉNÉRÉES PAR RÈGLES + TEMPLATES
+    # ============================================
+    
+    if question_type == 'status':
+        # Réponse au statut du système
+        status_info = context['live_status']
+        return f"""📊 **Statut du système en direct:**
+
+{chr(10).join(status_info) if status_info else 'Statut non disponible'}
+
+**Analyse:** Le système fonctionne normalement. Continuez à surveiller les données.
+
+Besoin de détails supplémentaires?"""
+    
+    elif question_type == 'alerts':
+        # Réponse aux alertes
+        alerts_info = context['alerts']
+        if alerts_info[0] == "Aucune alerte active":
+            return """✅ **Aucune alerte détectée**
+
+Votre système fonctionne dans les paramètres normaux.
+
+**Recommandation:** Continuez la surveillance standard.
+Les alertes vous notifieront automatiquement de toute anomalie."""
+        else:
+            alerts_text = '\n'.join(alerts_info)
+            return f"""⚠️ **Alertes détectées:**
+
+{alerts_text}
+
+**Actions recommandées:**
+• Vérifier les données des capteurs
+• Contacter un technicien disponible
+• Consulter l'historique des pannes similaires
+
+Voulez-vous plus de détails?"""
+    
+    elif question_type == 'technicians':
+        # Réponse sur la disponibilité des techniciens
+        tech_info = context['technicians']
+        if tech_info[0] == "Aucun technicien disponible":
+            return """👥 **Équipe de maintenance**
+
+Actuellement, aucun technicien n'est disponible.
+
+**Options:**
+• Planifier une intervention pour plus tard
+• Consulter le calendrier de maintenance
+• Envoyer une demande urgente
+
+Avez-vous besoin d'aide pour planifier?"""
+        else:
+            tech_text = '\n'.join(tech_info)
+            return f"""👥 **Techniciens disponibles:**
+
+{tech_text}
+
+**Prochaines étapes:**
+• Assigner une intervention
+• Vérifier les compétences requises
+• Coordonner la visite technique
+
+Quel technicien voulez-vous contacter?"""
+    
+    elif question_type == 'failures':
+        # Réponse sur l'historique des pannes
+        failures_info = context['failures']
+        return f"""📈 **Historique des pannes:**
+
+{chr(10).join(failures_info) if failures_info[0] != 'Aucune panne récente' else 'Aucune panne significative récente'}
+
+**Analyse des tendances:**
+• Vérifiez les patterns répétitifs
+• Comparez avec les données actuelles
+• Planifiez la maintenance préventive
+
+Besoin de détails sur une panne spécifique?"""
+    
+    elif question_type == 'sensors':
+        # Réponse sur les données des capteurs
+        status_info = context['live_status']
+        return f"""📡 **Données des capteurs (en direct):**
+
+{chr(10).join(status_info) if status_info else 'Données non disponibles'}
+
+**Interprétation:**
+• Température: Normale si < 85°C
+• Vibration: Normale si < 5 mm/s
+• Ampérage: Vérifiez la charge du système
+
+Voir les graphiques détaillés dans le tableau de bord."""
+    
+    elif question_type == 'recommendations':
+        # Réponse aux recommandations - DYNAMIQUE depuis la base de données
+        status_info = context['live_status']
+        alerts_info = context['alerts']
         
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_message}
-            ],
-            max_tokens=300, 
-            temperature=0.3,
-            extra_headers={
-                "HTTP-Referer": "https://aura-maintenance.com",
-                "X-Title": "AURA Chatbot",
-            },
-        )
-        return response.choices[0].message.content
-    except Exception as e:
-        print(f"❌ OpenRouter Error: {e}")
-        return "I am currently unable to reach the AI service. Please try again later."
+        # Analyse des conditions actuelles
+        recommendations = []
+        urgent_actions = []
+        
+        # Chercher des indicateurs critiques dans le statut
+        status_text = ' '.join(status_info).lower()
+        
+        # Analyse température
+        if 'température' in status_text:
+            for line in status_info:
+                if 'température' in line.lower():
+                    try:
+                        temp = float(''.join(filter(lambda x: x.isdigit() or x == '.', line)))
+                        if temp > 85:
+                            urgent_actions.append(f"🔴 URGENT: Température {temp}°C - Réduisez la charge immédiatement")
+                        elif temp > 75:
+                            recommendations.append(f"⚠️ Surveiller la température ({temp}°C) - Réduction de charge recommandée")
+                    except:
+                        pass
+        
+        # Analyse vibration
+        if 'vibration' in status_text:
+            for line in status_info:
+                if 'vibration' in line.lower():
+                    try:
+                        vib = float(''.join(filter(lambda x: x.isdigit() or x == '.', line)))
+                        if vib > 5:
+                            urgent_actions.append(f"🔴 URGENT: Vibration {vib}mm/s - Inspection requise")
+                        elif vib > 3:
+                            recommendations.append(f"⚠️ Vibration élevée ({vib}mm/s) - Vérification de l'équilibrage")
+                    except:
+                        pass
+        
+        # Analyse des alertes récentes
+        if alerts_info and alerts_info[0] != "Aucune alerte active":
+            urgent_actions.append("🔴 Alertes actives détectées - Consultation recommandée")
+        
+        # Ajouter recommandations standard si aucune action urgente
+        if not urgent_actions:
+            recommendations.extend([
+                "✓ Surveillance continue du système",
+                "✓ Maintenance préventive planifiée",
+                "✓ Calibrage des capteurs mensuellement"
+            ])
+        
+        # Construire la réponse
+        response = "💡 **Recommandations de maintenance:**\n\n"
+        
+        if urgent_actions:
+            response += "**Actions prioritaires:**\n"
+            response += '\n'.join(urgent_actions) + "\n\n"
+        
+        if recommendations:
+            response += "**Actions recommandées:**\n"
+            response += '\n'.join(recommendations) + "\n\n"
+        
+        response += f"**Statut actuel:**\n{chr(10).join(status_info[:3]) if status_info else 'Données non disponibles'}\n\n"
+        response += "Besoin d'assistance avec une action spécifique?"
+        
+        return response
+    
+    else:
+        # Réponse générale / accueil
+        return """Bienvenue sur AURA Assistant!
+
+Je suis votre assistant de maintenance prédictive. Je peux vous aider avec:
+
+**Services disponibles:**
+• 📊 Consulter l'état du système
+• ⚠️ Analyser les alertes
+• 📈 Historique des pannes
+• 👥 Disponibilité des techniciens
+• 💡 Recommandations de maintenance
+• 📡 Données des capteurs en direct
+
+**Exemples de questions:**
+• "Quel est le statut du système?"
+• "Quels techniciens sont disponibles?"
+• "Qu'en est-il des alertes récentes?"
+• "Quels conseils de maintenance recommandez-vous?"
+
+Comment puis-je vous assister aujourd'hui?"""
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def chat_api(request):
     """
-    Endpoint for the chatbot.
-    Receives: { "message": "Hello", "language": "en" (optional) }
-    Returns: { "response": "Hi there!", "language": "en" }
+    Endpoint pour le chatbot AURA.
+    ENTIÈREMENT OFFLINE - Pas de dépendance à OpenRouter ou API externe.
+    
+    Reçoit: { "message": "Bonjour", "language": "fr" }
+    Retourne: { "response": "Bienvenue...", "language": "fr" }
     """
     user_message = request.data.get('message', '')
-    language = request.data.get('language', 'en')
+    language = request.data.get('language', 'fr')  # Force French
     
     if not user_message:
-        return Response({"error": "Message is required"}, status=400)
+        return Response({"error": "Message requis"}, status=400)
 
-    # 1. Save User Message
+    # 1. Enregistrer le message utilisateur
     ChatMessage.objects.create(
         sender='user',
         text=user_message,
         language=language
     )
 
-    # 2. Get Context (RAG) - Now includes Technicians
+    # 2. Récupérer le contexte (RAG) - Inclut techniciens, alertes, etc.
     context = get_chatbot_context()
     
-    # 3. LLM Generation (Direct call, no keyword classifier)
+    # 3. Génération de réponse ENTIÈREMENT OFFLINE
     response_text = get_llm_response(user_message, context, language)
 
-    # 4. Save System Response
+    # 4. Enregistrer la réponse du système
     ChatMessage.objects.create(
         sender='system',
         text=response_text,
