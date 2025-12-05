@@ -250,10 +250,11 @@ Comment puis-je vous assister aujourd'hui?`,
 
       {/* Launcher Button - OCP Green */}
       <div className="relative pointer-events-auto group">
+        {/* Pulsing glow effect */}
         {!isOpen && (
           <div className="absolute inset-0 rounded-full bg-ocp-green opacity-40 animate-ping"></div>
         )}
-
+        {/* Notification Badge (Red Dot) */}
         {hasAlert && !isOpen && (
           <div className="absolute -top-1 -right-1 z-20">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
@@ -267,14 +268,14 @@ Comment puis-je vous assister aujourd'hui?`,
           onClick={toggleChat}
           className={`
             h-16 w-16 md:h-20 md:w-20 
-            rounded-full shadow-[0_12px_40px_rgba(0,133,65,0.5)]
+            rounded-full shadow-[0_12px_40px_rgba(5,150,105,0.5)]
             flex items-center justify-center 
             transition-all duration-300 
             hover:scale-110 active:scale-95
             ring-4 ring-ocp-green/20 hover:ring-ocp-green/40
             ${hasAlert && !isOpen
-              ? 'bg-red-600 hover:bg-red-700 animate-pulse shadow-[0_12px_40px_rgba(220,38,38,0.6)] ring-red-600/30'
-              : 'bg-gradient-to-br from-ocp-green to-green-700 hover:from-green-700 hover:to-green-800'
+              ? 'bg-red-600 hover:bg-red-700 animate-pulse-slow shadow-[0_12px_40px_rgba(220,38,38,0.6)] ring-red-600/30'
+              : 'bg-gradient-to-br from-ocp-green to-green-600 hover:from-green-600 hover:to-green-700'
             }
           `}
         >

@@ -1,0 +1,122 @@
+================================================================================
+ANALYSE DES DONNÉES CAPTEURS
+================================================================================
+
+Fichier: c:\Users\L13\Desktop\AURA\backend_maintenance\OCP Docs\Dataframemin.csv
+Date d'analyse: 2025-12-04 01:18:58
+Nombre total de lignes: 518,401
+
+COLONNES:
+1. Date
+2. 307II546
+3. 307TI178A
+4. 307TI178B
+5. 307VI746A
+6. 307VI746B
+7. 307ZI717
+
+================================================================================
+ÉCHANTILLON DES DONNÉES
+================================================================================
+
+                Date   307II546 307TI178A  307TI178B 307VI746A 307VI746B 307ZI717
+0   01/03/2019 00:00  24.601185   No Data  46.904129   No Data   No Data  No Data
+1   01/03/2019 00:01  24.626568   No Data  46.903606   No Data   No Data  No Data
+2   01/03/2019 00:02  24.571226   No Data  46.903084   No Data   No Data  No Data
+3   01/03/2019 00:03  24.564852   No Data  46.902565   No Data   No Data  No Data
+4   01/03/2019 00:04  24.643061   No Data  46.902042   No Data   No Data  No Data
+5   01/03/2019 00:05  24.689949   No Data  46.901520   No Data   No Data  No Data
+6   01/03/2019 00:06  24.591097   No Data  46.901001   No Data   No Data  No Data
+7   01/03/2019 00:07  24.543875   No Data  46.900478   No Data   No Data  No Data
+8   01/03/2019 00:08  24.592293   No Data  46.899956   No Data   No Data  No Data
+9   01/03/2019 00:09  24.611868   No Data  46.899437   No Data   No Data  No Data
+10  01/03/2019 00:10  24.617205   No Data  46.898914   No Data   No Data  No Data
+11  01/03/2019 00:11  24.593145   No Data  46.898392   No Data   No Data  No Data
+12  01/03/2019 00:12  24.592480   No Data  46.897873   No Data   No Data  No Data
+13  01/03/2019 00:13  24.612074   No Data  46.897350   No Data   No Data  No Data
+14  01/03/2019 00:14  24.684839   No Data  46.896828   No Data   No Data  No Data
+15  01/03/2019 00:15  24.649193   No Data  46.896309   No Data   No Data  No Data
+16  01/03/2019 00:16  24.599640   No Data  46.895786   No Data   No Data  No Data
+17  01/03/2019 00:17  24.606165   No Data  46.895264   No Data   No Data  No Data
+18  01/03/2019 00:18  24.442726   No Data  46.894745   No Data   No Data  No Data
+19  01/03/2019 00:19  24.323866   No Data  46.894222   No Data   No Data  No Data
+20  01/03/2019 00:20  24.441139   No Data  46.893700   No Data   No Data  No Data
+21  01/03/2019 00:21  23.483057   No Data  46.893181   No Data   No Data  No Data
+22  01/03/2019 00:22  23.492842   No Data  46.892658   No Data   No Data  No Data
+23  01/03/2019 00:23  23.492987   No Data  46.892136   No Data   No Data  No Data
+24  01/03/2019 00:24  23.658264   No Data  46.891617   No Data   No Data  No Data
+25  01/03/2019 00:25  23.456682   No Data  46.891094   No Data   No Data  No Data
+26  01/03/2019 00:26  23.293537   No Data  46.903362   No Data   No Data  No Data
+27  01/03/2019 00:27  23.318605   No Data  46.922558   No Data   No Data  No Data
+28  01/03/2019 00:28  23.390163   No Data  46.941757   No Data   No Data  No Data
+29  01/03/2019 00:29  24.123606   No Data  46.960953   No Data   No Data  No Data
+30  01/03/2019 00:30  23.912479   No Data  46.980148   No Data   No Data  No Data
+31  01/03/2019 00:31  23.772015   No Data  46.999348   No Data   No Data  No Data
+32  01/03/2019 00:32  23.611671   No Data  47.018543   No Data   No Data  No Data
+33  01/03/2019 00:33  23.847063   No Data  47.037743   No Data   No Data  No Data
+34  01/03/2019 00:34  23.847399   No Data  47.056938   No Data   No Data  No Data
+35  01/03/2019 00:35  23.891237   No Data  47.076134   No Data   No Data  No Data
+36  01/03/2019 00:36  23.924156   No Data  47.095333   No Data   No Data  No Data
+37  01/03/2019 00:37  23.883776   No Data  47.114529   No Data   No Data  No Data
+38  01/03/2019 00:38  23.916014   No Data  47.133728   No Data   No Data  No Data
+39  01/03/2019 00:39  23.976658   No Data  47.152924   No Data   No Data  No Data
+40  01/03/2019 00:40  23.860821   No Data  47.172119   No Data   No Data  No Data
+41  01/03/2019 00:41  23.866278   No Data  47.191319   No Data   No Data  No Data
+42  01/03/2019 00:42  23.805191   No Data  47.210514   No Data   No Data  No Data
+43  01/03/2019 00:43  23.722097   No Data  47.209961   No Data   No Data  No Data
+44  01/03/2019 00:44  23.742233   No Data  47.205418   No Data   No Data  No Data
+45  01/03/2019 00:45  23.799150   No Data  47.200874   No Data   No Data  No Data
+46  01/03/2019 00:46  23.713667   No Data  47.196331   No Data   No Data  No Data
+47  01/03/2019 00:47  23.678280   No Data  47.191788   No Data   No Data  No Data
+48  01/03/2019 00:48  23.719051   No Data  47.187241   No Data   No Data  No Data
+49  01/03/2019 00:49  23.714666   No Data  47.182697   No Data   No Data  No Data
+50  01/03/2019 00:50  23.684380   No Data  47.178154   No Data   No Data  No Data
+51  01/03/2019 00:51  23.742886   No Data  47.173611   No Data   No Data  No Data
+52  01/03/2019 00:52  23.726286   No Data  47.169067   No Data   No Data  No Data
+53  01/03/2019 00:53  23.596027   No Data  47.164524   No Data   No Data  No Data
+54  01/03/2019 00:54  23.638540   No Data  47.159981   No Data   No Data  No Data
+55  01/03/2019 00:55  23.522505   No Data  47.155434   No Data   No Data  No Data
+56  01/03/2019 00:56  23.548178   No Data  47.150890   No Data   No Data  No Data
+57  01/03/2019 00:57  23.495317   No Data  47.146347   No Data   No Data  No Data
+58  01/03/2019 00:58  23.452873   No Data  47.141804   No Data   No Data  No Data
+59  01/03/2019 00:59  23.350479   No Data  47.137260   No Data   No Data  No Data
+60  01/03/2019 01:00  23.366127   No Data  47.132717   No Data   No Data  No Data
+61  01/03/2019 01:01  23.464277   No Data  47.128174   No Data   No Data  No Data
+62  01/03/2019 01:02  23.380026   No Data  47.123631   No Data   No Data  No Data
+63  01/03/2019 01:03  23.400515   No Data  47.119083   No Data   No Data  No Data
+64  01/03/2019 01:04  23.361494   No Data  47.114540   No Data   No Data  No Data
+65  01/03/2019 01:05  23.320364   No Data  47.109997   No Data   No Data  No Data
+66  01/03/2019 01:06  23.296867   No Data  47.105453   No Data   No Data  No Data
+67  01/03/2019 01:07  23.286976   No Data  47.100910   No Data   No Data  No Data
+68  01/03/2019 01:08  23.307098   No Data  47.096367   No Data   No Data  No Data
+69  01/03/2019 01:09  23.173607   No Data  47.091824   No Data   No Data  No Data
+70  01/03/2019 01:10  23.203787   No Data  47.087280   No Data   No Data  No Data
+71  01/03/2019 01:11  23.251654   No Data  47.082733   No Data   No Data  No Data
+72  01/03/2019 01:12  23.192568   No Data  47.078190   No Data   No Data  No Data
+73  01/03/2019 01:13  23.176737   No Data  47.073647   No Data   No Data  No Data
+74  01/03/2019 01:14  23.172752   No Data  47.069103   No Data   No Data  No Data
+75  01/03/2019 01:15  23.154169   No Data  47.064560   No Data   No Data  No Data
+76  01/03/2019 01:16  23.223316   No Data  47.060017   No Data   No Data  No Data
+77  01/03/2019 01:17  23.178333   No Data  47.055473   No Data   No Data  No Data
+78  01/03/2019 01:18  23.234514   No Data  47.050926   No Data   No Data  No Data
+79  01/03/2019 01:19  23.062836   No Data  47.046383   No Data   No Data  No Data
+80  01/03/2019 01:20  23.217737   No Data  47.041840   No Data   No Data  No Data
+81  01/03/2019 01:21  23.168409   No Data  47.037296   No Data   No Data  No Data
+82  01/03/2019 01:22  23.156816   No Data  47.032753   No Data   No Data  No Data
+83  01/03/2019 01:23  23.111277   No Data  47.028210   No Data   No Data  No Data
+84  01/03/2019 01:24  23.115427   No Data  47.023666   No Data   No Data  No Data
+85  01/03/2019 01:25  23.056787   No Data  47.019123   No Data   No Data  No Data
+86  01/03/2019 01:26  23.010206   No Data  47.014576   No Data   No Data  No Data
+87  01/03/2019 01:27  23.059996   No Data  47.010033   No Data   No Data  No Data
+88  01/03/2019 01:28  22.989010   No Data  47.005489   No Data   No Data  No Data
+89  01/03/2019 01:29  23.037271   No Data  47.000946   No Data   No Data  No Data
+90  01/03/2019 01:30  22.958670   No Data  46.996403   No Data   No Data  No Data
+91  01/03/2019 01:31  22.937740   No Data  46.991859   No Data   No Data  No Data
+92  01/03/2019 01:32  23.026831   No Data  46.987316   No Data   No Data  No Data
+93  01/03/2019 01:33  22.919649   No Data  46.982769   No Data   No Data  No Data
+94  01/03/2019 01:34  22.902250   No Data  46.978226   No Data   No Data  No Data
+95  01/03/2019 01:35  22.948795   No Data  46.973682   No Data   No Data  No Data
+96  01/03/2019 01:36  22.976868   No Data  46.969139   No Data   No Data  No Data
+97  01/03/2019 01:37  22.897749   No Data  46.964596   No Data   No Data  No Data
+98  01/03/2019 01:38  22.898745   No Data  46.960052   No Data   No Data  No Data
+99  01/03/2019 01:39  22.886854   No Data  46.955509   No Data   No Data  No Data
