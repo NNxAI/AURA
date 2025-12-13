@@ -323,7 +323,7 @@ docker compose down -v
 
 ## 📜 License
 
-MIT License
+[MIT License](LICENSE)
 
 
 
