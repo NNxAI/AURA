@@ -317,5 +317,4 @@ front_end/
 ## 📚 Related Documentation
 
 - [README.md](./README.md) - Quick start guide
-- [MODEL_EVOLUTION.md](./MODEL_EVOLUTION.md) - ML model history
-- [LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md) - Detailed model docs
+- [LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md) - Detailed ML model docs

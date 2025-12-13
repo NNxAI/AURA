@@ -289,8 +289,7 @@ services:
 ## 📖 Additional Documentation
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** - System design & data flow
-- **[LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed model specification
-- **[docs/](./docs/)** - Additional guides and explanations
+- **[LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed ML model specification
 
 ---
 
