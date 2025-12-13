@@ -10,9 +10,6 @@ __pycache__/
 *.pyo
 *.pyd
 
-# Ignore Jupyter Notebook checkpoints
-.ipynb_checkpoints/
-
 # Ignore SQLite database
 *.sqlite3
 
@@ -31,9 +28,9 @@ Thumbs.db
 node_modules/
 
 # Ignore trained ML models (users train their own)
-backend_maintenance/core/ml_models/*.pkl
-backend_maintenance/core/ml_models/*.json
-backend_maintenance/core/ml_models/*.txt
+backend/core/ml_models/*.pkl
+backend/core/ml_models/*.json
+backend/core/ml_models/*.txt
 
 # Ignore Celery periodic task state file
 celerybeat-schedule
