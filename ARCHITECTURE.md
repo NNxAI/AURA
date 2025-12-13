@@ -50,7 +50,7 @@ docker-compose.yml
 ### 2. Django Application Structure
 
 ```
-backend_maintenance/
+backend/
 ├── config/                   # Project configuration
 │   ├── settings.py           # Django settings
 │   ├── urls.py               # Root URL routing
@@ -317,4 +317,4 @@ front_end/
 ## 📚 Related Documentation
 
 - [README.md](./README.md) - Quick start guide
-- [LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md) - Detailed ML model docs
+- [LINEAR_MODEL_DOCUMENTATION.md](./backend/LINEAR_MODEL_DOCUMENTATION.md) - Detailed ML model docs

@@ -17,7 +17,7 @@ Demo: AURA predictive maintenance platform — watch on YouTube
 
 ```
 AURA/
-├── backend_maintenance/     # Django API + ML Pipeline
+├── backend/                 # Django API + ML Pipeline
 │   ├── config/              # Django settings, ASGI, Celery
 │   ├── core/                # Main application (models, views, ML)
 │   │   ├── management/commands/    # CLI commands (training, simulation)
@@ -26,7 +26,7 @@ AURA/
 │   │   └── utils/                  # Data cleaning utilities
 │   ├── tags_mapping.json    # Sensor column mapping configuration
 │   └── docker-compose.yml   # Full stack deployment
-├── front_end/               # React/TypeScript dashboard
+├── frontend/                # React/TypeScript dashboard
 │   ├── components/          # Reusable UI components
 │   ├── pages/               # Application pages
 │   └── utils/               # API client utilities
@@ -48,7 +48,7 @@ AURA/
 
 ## 📊 Data Format
 
-AURA expects two data files to be placed in the `backend_maintenance/` directory:
+AURA expects two data files to be placed in the `backend/` directory:
 
 ### 1. Sensor Data CSV (`Dataframemin.csv`)
 
@@ -110,7 +110,7 @@ Configure column name mapping from your raw sensor data to AURA's expected field
 
 ```bash
 # Navigate to backend directory
-cd backend_maintenance
+cd backend
 
 # Build and start all services
 docker compose up --build -d
@@ -197,7 +197,7 @@ docker compose exec web python manage.py train_linear_model
 
 ```bash
 # Navigate to frontend directory
-cd front_end
+cd frontend
 
 # Install dependencies
 npm install
@@ -294,7 +294,7 @@ services:
 ## 📖 Additional Documentation
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** - System design & data flow
-- **[LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed ML model specification
+- **[LINEAR_MODEL_DOCUMENTATION.md](./backend/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed ML model specification
 
 ---
 
@@ -305,7 +305,7 @@ services:
 docker compose exec web python manage.py test
 
 # Frontend tests
-cd front_end && npm test
+cd frontend && npm test
 ```
 
 ---
@@ -314,7 +314,7 @@ cd front_end && npm test
 
 ```bash
 # Stop all services
-cd backend_maintenance
+cd backend
 docker compose down
 
 # Stop and remove volumes (⚠️ deletes database)
