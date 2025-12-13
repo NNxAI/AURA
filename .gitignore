@@ -28,9 +28,12 @@ Thumbs.db
 
 # Ignore other files/folders as needed
 # Add more patterns below as required
-# ml_models/
 node_modules/
 
+# Ignore trained ML models (users train their own)
+backend_maintenance/core/ml_models/*.pkl
+backend_maintenance/core/ml_models/*.json
+backend_maintenance/core/ml_models/*.txt
 
 # Ignore Celery periodic task state file
 celerybeat-schedule
