@@ -279,6 +279,8 @@ The `class_weight='balanced'` parameter is crucial because:
 
 Without balancing, the model would predict "Normal" for everything and achieve 99% accuracy while being useless.
 
+> **Note on file naming:** Some files and commands still contain "linear" in their names (e.g., `train_linear_model.py`, `linear_model.pkl`). This reflects the original plan to use Linear Regression, but after data analysis revealed this was a classification problem, we switched to Logistic Regression. The file names were kept for backward compatibility.
+
 ---
 
 ## 6. Implementation Details
@@ -635,7 +637,7 @@ backend/
 ├── tags_mapping.json                # Column mapping configuration
 ├── Dataframemin.csv                 # Raw sensor data (user-provided)
 ├── Suivi_des_arrets.xlsx            # Failure events (user-provided)
-└── LINEAR_MODEL_DOCUMENTATION.md    # This document
+└── ML_MODEL_DOCUMENTATION.md        # This document
 ```
 
 ---
