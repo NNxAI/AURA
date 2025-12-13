@@ -35,8 +35,12 @@ This document details the complete process of developing a **simple Linear Regre
 
 ## 2. Initial Objective
 
-### Original Request
-> "Implement a simple linear regression model that is based only on amperage sensor data. If it is 0, then it is a failure. Train on a part of the data that has 75% of failures and test on 25% of them."
+### Project Requirements
+
+The team set out to build a simple, interpretable predictive model with the following goals:
+- Use amperage sensor data as the primary indicator
+- Predict failures when amperage drops to 0 (motor stopped)
+- Split data with 75% for training and 25% for testing
 
 ### Initial Hypothesis
 The original hypothesis was straightforward:
@@ -636,6 +640,5 @@ backend/
 
 ---
 
-*Document generated: December 5, 2025*  
-*Model version: 1.0.0*  
+*Last updated: December 2025*  
 *AURA Predictive Maintenance System*
