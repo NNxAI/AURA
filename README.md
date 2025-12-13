@@ -292,7 +292,7 @@ services:
 ## 📖 Additional Documentation
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** - System design & data flow
-- **[LINEAR_MODEL_DOCUMENTATION.md](./backend/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed ML model specification
+- **[ML_MODEL_DOCUMENTATION.md](./backend/ML_MODEL_DOCUMENTATION.md)** - Detailed ML model specification
 
 ---
 

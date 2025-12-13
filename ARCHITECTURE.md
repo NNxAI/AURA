@@ -26,7 +26,7 @@ AURA is a **real-time predictive maintenance platform** that:
 │                    ┌─────▼─────┐                                        │
 │                    │    ML     │                                        │
 │                    │  Pipeline │                                        │
-│                    │ (Linear)  │                                        │
+│                    │(Logistic) │                                        │
 │                    └───────────┘                                        │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -311,4 +311,4 @@ frontend/
 ## 📚 Related Documentation
 
 - [README.md](./README.md) - Quick start guide
-- [LINEAR_MODEL_DOCUMENTATION.md](./backend/LINEAR_MODEL_DOCUMENTATION.md) - Detailed ML model docs
+- [ML_MODEL_DOCUMENTATION.md](./backend/ML_MODEL_DOCUMENTATION.md) - Detailed ML model docs
