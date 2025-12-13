@@ -95,12 +95,12 @@ backend/
 # SensorData - Time-series sensor readings
 class SensorData(models.Model):
     timestamp: DateTimeField
-    current_intensity: FloatField      # Courant (A)
-    vibration_axial: FloatField        # Vibration axiale (mm/s)
-    vibration_radial: FloatField       # Vibration radiale (mm/s)
-    vibration_vertical: FloatField     # Vibration verticale (mm/s)
+    current_intensity: FloatField      # Ampérage (A)
     temperature_motor: FloatField      # Température moteur (°C)
-    temperature_ambient: FloatField    # Température ambiante (°C)
+    vibration_motor: FloatField        # Vibration moteur (mm/s)
+    temperature_opposite: FloatField   # Température côté opposé (°C)
+    vibration_opposite: FloatField     # Vibration côté opposé (mm/s)
+    opening_flaps: FloatField          # Ouverture volets (%)
 
 # FailureEvent - Historical breakdowns
 class FailureEvent(models.Model):
@@ -115,7 +115,7 @@ class Alert(models.Model):
     timestamp: DateTimeField
     anomaly_score: FloatField          # 0-100%
     status: CharField                  # pending/acknowledged/resolved
-    ai_diagnosis: TextField            # Gemini AI explanation
+    ai_diagnosis: TextField            # OpenRouter AI explanation
     technician_name: CharField
     technician_role: CharField
 
@@ -191,18 +191,16 @@ class NewFailureEvent(models.Model):
 ### Feature Engineering
 
 ```python
-# Base features (6)
-['current_intensity', 'vibration_axial', 'vibration_radial',
- 'vibration_vertical', 'temperature_motor', 'temperature_ambient']
+# Base sensor features (6)
+['current_intensity', 'vibration_motor', 'vibration_opposite',
+ 'temperature_motor', 'temperature_opposite', 'amp_mean_1h']
 
-# Rolling statistics (12)
-['current_intensity_rolling_mean', 'current_intensity_rolling_std',
- 'vibration_axial_rolling_mean', 'vibration_axial_rolling_std',
- 'vibration_radial_rolling_mean', 'vibration_radial_rolling_std',
- 'vibration_vertical_rolling_mean', 'vibration_vertical_rolling_std',
- 'temperature_motor_rolling_mean', 'temperature_motor_rolling_std',
- 'temperature_ambient_rolling_mean', 'temperature_ambient_rolling_std']
+# Rolling statistics per sensor (16) - 1h window
+# For each of: vibration_motor, vibration_opposite, temperature_motor, temperature_opposite
+['<sensor>_mean_1h', '<sensor>_max_1h', '<sensor>_std_1h']
 ```
+
+**Total: 18 features**
 
 ### Training Process
 
@@ -228,15 +226,16 @@ class NewFailureEvent(models.Model):
 | `/api/all-failures/` | GET | `all_failures_api` |
 | `/api/personnel/` | GET | `MaintenancePersonnelViewSet` |
 | `/api/predict/` | POST | `predict_view` |
-| `/api/retrain/` | POST | `retrain_model` |
-| `/api/status/` | GET | `status_view` |
+| `/api/live-data/` | GET | `live_dashboard_data` |
+| `/api/chat/` | POST | `chat_api` |
+| `/api/report-data/` | GET | `get_report_data` |
+| `/api/alerts/<id>/validate/` | POST | `validate_alert` |
 
 ### WebSocket Channels
 
 | Channel | Purpose |
 |---------|---------|
-| `ws/sensors/` | Real-time sensor broadcasts |
-| `ws/alerts/` | Alert notifications |
+| `ws/sensors/` | Real-time sensor broadcasts & alerts |
 
 ---
 
@@ -254,25 +253,25 @@ class NewFailureEvent(models.Model):
 ### Page Structure
 
 ```
-front_end/
+frontend/
 ├── pages/
-│   ├── Dashboard.tsx        # Main monitoring view
-│   ├── Alerts.tsx           # Alert management
-│   ├── BreakdownHistory.tsx # Failure history
-│   ├── DataVisualization.tsx # Charts & graphs
-│   ├── Personnel.tsx        # Team management
-│   └── Settings.tsx         # Configuration
+│   ├── DiagnosticDashboard.tsx  # Main monitoring view
+│   ├── Alerts.tsx               # Alert management
+│   ├── BreakdownHistory.tsx     # Failure history
+│   ├── HumanResources.tsx       # Team management
+│   ├── Timeline.tsx             # Timeline view
+│   └── Guide.tsx                # User guide
 │
 ├── components/
-│   ├── Sidebar.tsx          # Navigation
-│   ├── Header.tsx           # Top bar
-│   ├── AlertCard.tsx        # Alert display
-│   ├── SensorChart.tsx      # Time-series charts
-│   └── StatusBadge.tsx      # Status indicators
+│   ├── Sidebar.tsx              # Navigation
+│   ├── AssistantWidget.tsx      # AI chat assistant
+│   ├── StatCard.tsx             # Statistics cards
+│   ├── Table.tsx                # Data tables
+│   └── Toast.tsx                # Notifications
 │
 └── utils/
-    ├── api.ts               # Axios client
-    └── websocket.ts         # WS connection
+    ├── api.ts                   # Axios client
+    └── pdfGenerator.ts          # PDF report generation
 ```
 
 ---
@@ -283,7 +282,7 @@ front_end/
 2. **CSRF**: Django middleware enabled
 3. **WebSocket**: Origin validation
 4. **Database**: Credentials via environment variables
-5. **API Keys**: Gemini key stored securely
+5. **API Keys**: OpenRouter key via environment variable
 
 ---
 
@@ -310,7 +309,7 @@ front_end/
 | Unit Tests | pytest | `core/tests.py` |
 | API Tests | Django Test Client | `core/tests.py` |
 | Integration | docker-compose | Manual |
-| Frontend | Jest | `front_end/` |
+| Frontend | Jest | `frontend/` |
 
 ---
 

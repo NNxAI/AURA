@@ -32,8 +32,7 @@ AURA/
 │   ├── components/          # Reusable UI components
 │   ├── pages/               # Application pages
 │   └── utils/               # API client utilities
-├── ARCHITECTURE.md          # System architecture documentation
-└── docs/                    # Additional documentation
+└── ARCHITECTURE.md          # System architecture documentation
 ```
 
 ---
@@ -109,6 +108,18 @@ Configure column name mapping from your raw sensor data to AURA's expected field
 ---
 
 ## 1️⃣ Backend Setup (Docker)
+
+### Set Environment Variables (Optional)
+
+The `OPENROUTER_API_KEY` is required for the AI assistant feature. Get one at [openrouter.ai](https://openrouter.ai/).
+
+```bash
+export OPENROUTER_API_KEY=your-openrouter-api-key
+```
+
+Or edit `backend/docker-compose.yml` directly and replace `${OPENROUTER_API_KEY:-your-api-key-here}` with your key.
+
+### Start Services
 
 ```bash
 # Navigate to backend directory
@@ -228,22 +239,24 @@ docker compose exec web python manage.py simulate_stream --speed 0.1
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/status/` | GET | System status |
 | `/api/sensors/` | GET | Sensor readings |
 | `/api/alerts/` | GET/POST | Alert management |
 | `/api/alerts/<id>/` | PATCH | Update alert status |
-| `/api/failures/` | GET | Historical failures |
+| `/api/alerts/<id>/validate/` | POST | Validate alert for retraining |
+| `/api/failures/` | GET | Manual failure entries |
+| `/api/historical-failures/` | GET | Historical failures from Excel |
 | `/api/all-failures/` | GET | Combined failure data |
 | `/api/personnel/` | GET | Maintenance staff |
 | `/api/predict/` | POST | Manual prediction |
-| `/api/retrain/` | POST | Trigger model retraining |
+| `/api/live-data/` | GET | Live dashboard data |
+| `/api/chat/` | POST | AI assistant chat |
+| `/api/report-data/` | GET | PDF report data |
 
 ### WebSocket Endpoints
 
 | Path | Description |
 |------|-------------|
-| `ws://localhost:8000/ws/sensors/` | Real-time sensor updates |
-| `ws://localhost:8000/ws/alerts/` | Live alert notifications |
+| `ws://localhost:8000/ws/sensors/` | Real-time sensor updates & alerts |
 
 ---
 
@@ -252,28 +265,12 @@ docker compose exec web python manage.py simulate_stream --speed 0.1
 | Command | Description |
 |---------|-------------|
 | `ingest_full_data` | Load sensor + failure data (supports `--sensors`, `--failures`, `--mapping` args) |
-| `train_linear_model` | Train the predictive model |
+| `train_linear_model` | Train the Logistic Regression predictive model |
 | `simulate_stream` | Stream test data in real-time (supports `--speed` arg) |
-| `incremental_retrain` | Retrain with new feedback |
-| `create_mock_model` | Generate placeholder model |
-| `get_sample_failure` | Extract sample failure event |
 
 ---
 
 ## 🔧 Configuration
-
-### Environment Variables
-
-Set the API key before starting Docker:
-
-```bash
-export OPENROUTER_API_KEY=your-openrouter-api-key
-docker compose up --build -d
-```
-
-Or edit `docker-compose.yml` directly and replace `${OPENROUTER_API_KEY:-your-api-key-here}` with your key.
-
-> **Note:** The `OPENROUTER_API_KEY` is required for the AI assistant feature. Get one at [openrouter.ai](https://openrouter.ai/).
 
 ### Docker Compose Services
 
@@ -283,9 +280,9 @@ services:
     ports: ["8000:8000"]
   db:
     environment:
-      POSTGRES_DB: aura
-      POSTGRES_USER: aura
-      POSTGRES_PASSWORD: aura
+      POSTGRES_DB: aura_db
+      POSTGRES_USER: aura_user
+      POSTGRES_PASSWORD: aura_password
   redis: ...
   celery_worker: ...
   celery_beat: ...

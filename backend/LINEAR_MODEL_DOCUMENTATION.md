@@ -282,7 +282,7 @@ Without balancing, the model would predict "Normal" for everything and achieve 9
 ### 6.1 Training Script Location
 
 ```
-backend_maintenance/core/management/commands/train_linear_model.py
+backend/core/management/commands/train_linear_model.py
 ```
 
 ### 6.2 Data Pipeline
@@ -428,7 +428,9 @@ Content-Type: application/json
     "type_detail": "NORMAL",
     "confidence": "47.17%",
     "alert": false,
-    "ai_diagnosis": "STATUT: [OK] Fonctionnement normal..."
+    "ai_diagnosis": "STATUT: [OK] Fonctionnement normal...",
+    "technician_alert": null,
+    "warnings": null
 }
 ```
 
@@ -439,7 +441,14 @@ Or for anomaly:
     "type_detail": "PRE_FAILURE",
     "confidence": "73.5%",
     "alert": true,
-    "ai_diagnosis": "STATUT: [Alerte] Panne imminente détectée..."
+    "ai_diagnosis": "STATUT: [Alerte] Panne imminente détectée...",
+    "technician_alert": {
+        "found": true,
+        "name": "Jean Dupont",
+        "phone": "+212600000000",
+        "message": "AURA URGENT: PRE_FAILURE. IA: Vérifier les vibrations..."
+    },
+    "warnings": null
 }
 ```
 
@@ -452,18 +461,23 @@ def prepare_linear_features(input_data):
     # 1. Get last 60 readings from database (1h history)
     history_qs = SensorData.objects.all().order_by('-timestamp')[:60]
     
-    # 2. Add current reading
-    df = pd.concat([history_df, current_row])
+    # 2. Build dataframe with history + current reading
+    df = pd.DataFrame(list(history_qs.values(...)))
+    df = df.iloc[::-1]  # Reverse to chronological order
+    df = pd.concat([df, current_row], ignore_index=True)
     
-    # 3. Calculate rolling statistics
+    # 3. Calculate rolling statistics for each feature
+    WINDOW = min(60, len(df))
     for feature_name in linear_features:
         if feature_name.endswith('_mean_1h'):
-            val = df[base_col].rolling(window=60).mean().iloc[-1]
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).mean().iloc[-1]
         elif feature_name.endswith('_max_1h'):
-            val = df[base_col].rolling(window=60).max().iloc[-1]
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).max().iloc[-1]
+        elif feature_name.endswith('_std_1h'):
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).std().iloc[-1]
         # ...
     
-    return feature_vector
+    return feature_vector, drift_info, warnings
 ```
 
 ### 8.4 Prediction Logic
@@ -476,15 +490,21 @@ if use_linear_model:
     # Predict: 0 = Normal, 1 = Pre-Failure
     prediction = model.predict(features_scaled)[0]
     
-    # Get probability
+    # Get probability of failure
     failure_prob = model.predict_proba(features_scaled)[0][1]
+    confidence = round(failure_prob * 100, 2)
     
     if prediction == 1:
         final_status = "ANOMALY"
         raw_label = "PRE_FAILURE"
     else:
         final_status = "NORMAL"
+        raw_label = "NORMAL"
 ```
+
+**Additional Hard Rules:** The API also checks for critical thresholds regardless of ML prediction:
+- Temperature > 90°C → `SURCHAUFFE_CRITIQUE`
+- Vibration > 7.0 mm/s → `VIBRATION_EXCESSIVE`
 
 ---
 
@@ -584,22 +604,22 @@ Initial Idea          Data Analysis         Key Discovery
 
 ```bash
 # 1. Ingest data (specify your own data paths)
-docker-compose exec web python manage.py ingest_full_data \
+docker compose exec web python manage.py ingest_full_data \
     --sensors="/path/to/your/sensor_data.csv" \
     --failures="/path/to/your/failures.xlsx" \
     --mapping="/path/to/your/tags_mapping.json"
 
 # 2. Train model
-docker-compose exec web python manage.py train_linear_model
+docker compose exec web python manage.py train_linear_model
 
 # 3. Restart server to load new model
-docker-compose restart web
+docker compose restart web
 ```
 
 ## Appendix B: File Locations
 
 ```
-backend_maintenance/
+backend/
 ├── core/
 │   ├── management/commands/
 │   │   └── train_linear_model.py    # Training script
