@@ -1,4 +1,4 @@
-# Linear Regression Model for Predictive Maintenance
+# Logistic Regression Model for Predictive Maintenance
 ## AURA Project - Complete Documentation
 
 **Date:** December 5, 2025  
@@ -24,7 +24,7 @@
 
 ## 1. Executive Summary
 
-This document details the complete process of developing a **simple Linear Regression-based model** for predictive maintenance, replacing the previous complex Random Forest ensemble model. The goal was to create a more interpretable model that predicts equipment failures based on sensor data.
+This document details the complete process of developing a **Logistic Regression model** for predictive maintenance, replacing the previous complex Random Forest ensemble model. The goal was to create a more interpretable model that predicts equipment failures based on sensor data.
 
 ### Key Outcomes:
 - ✅ Trained a **Logistic Regression** model with **18 features**
