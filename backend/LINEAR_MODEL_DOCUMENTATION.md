@@ -45,7 +45,7 @@ The original hypothesis was straightforward:
 - A simple linear model could detect gradual amperage decline patterns
 
 ### Why This Approach Seemed Logical
-1. When a conveyor belt motor fails, it stops drawing current (amperage → 0)
+1. When an exhaust fan motor fails, it stops drawing current (amperage → 0)
 2. Mechanical degradation might cause gradual power loss before complete failure
 3. A linear relationship between sensor trends and failure could be modeled simply
 
@@ -517,7 +517,7 @@ if use_linear_model:
 | **Data gaps during failures** | Cannot learn actual failure signatures | Using pre-failure patterns instead |
 | **Class imbalance** | May generate false alarms | Operators should verify alerts |
 | **Time-based split** | Test set may not represent all failure types | Monitor real-world performance |
-| **Single equipment** | Model specific to this conveyor | Retrain for other equipment |
+| **Single equipment** | Model specific to this exhaust fan | Retrain for other equipment |
 
 ### 9.2 Why Not Deep Learning?
 

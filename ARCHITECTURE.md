@@ -7,7 +7,7 @@ This document describes the complete architecture of the AURA predictive mainten
 ## 🎯 System Overview
 
 AURA is a **real-time predictive maintenance platform** that:
-1. Ingests sensor data from industrial equipment (conveyor belt motors)
+1. Ingests sensor data from industrial equipment (exhaust fans / ventilateurs d'assainissement)
 2. Processes data through a machine learning pipeline
 3. Generates alerts when anomalies are detected
 4. Provides a real-time dashboard for maintenance teams
@@ -166,7 +166,6 @@ class NewFailureEvent(models.Model):
 ┌─────────────┐                              ┌─────────────┐
 │   Browser   │◀──────── WebSocket ─────────▶│   Daphne    │
 │  (React)    │          /ws/sensors/        │   (ASGI)    │
-│             │          /ws/alerts/         │             │
 └─────────────┘                              └─────────────┘
        │                                            │
        │ HTTP REST                                  │
@@ -205,8 +204,8 @@ class NewFailureEvent(models.Model):
 ### Training Process
 
 1. **Data Loading**: Read sensor CSV + failure Excel
-2. **Labeling**: Mark samples within 60min of failure as positive
-3. **Splitting**: Temporal split at 2019-09-22 (no data leakage)
+2. **Labeling**: Mark samples 6h to 1h before failure as positive (pre-failure window)
+3. **Splitting**: Temporal split (75% train / 25% test, no data leakage)
 4. **Scaling**: StandardScaler on training data
 5. **Training**: Balanced Logistic Regression
 6. **Persistence**: Save model, scaler, features to .pkl
