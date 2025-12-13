@@ -202,7 +202,6 @@ docker compose exec web python manage.py train_linear_model
 - `linear_model.pkl` - Trained classifier
 - `linear_scaler.pkl` - Feature scaler
 - `linear_features.pkl` - Feature names list
-- `cutoff_date.txt` - Train/test split date
 
 ---
 

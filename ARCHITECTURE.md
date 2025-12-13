@@ -14,21 +14,21 @@ AURA is a **real-time predictive maintenance platform** that:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                           AURA ARCHITECTURE                              │
+│                           AURA ARCHITECTURE                             │
 ├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
+│                                                                         │
 │  ┌──────────┐     ┌──────────────┐     ┌──────────────┐                 │
-│  │  Sensor  │────▶│   Django     │────▶│   React      │                 │
+│  │  Sensor  │────▶│   Django    │────▶│   React      │                 │
 │  │   Data   │     │   Backend    │     │   Frontend   │                 │
 │  │  (Excel) │     │   (API)      │     │  (Dashboard) │                 │
 │  └──────────┘     └──────┬───────┘     └──────────────┘                 │
-│                          │                                               │
+│                          │                                              │
 │                    ┌─────▼─────┐                                        │
 │                    │    ML     │                                        │
 │                    │  Pipeline │                                        │
 │                    │ (Linear)  │                                        │
 │                    └───────────┘                                        │
-│                                                                          │
+│                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -69,11 +69,7 @@ backend/
 │   │   ├── prediction_service.py   # ML inference
 │   │   └── simple_predictor.py     # Prediction utilities
 │   │
-│   ├── ml_models/            # Model artifacts
-│   │   ├── linear_model.pkl        # Trained classifier
-│   │   ├── linear_scaler.pkl       # Feature scaler
-│   │   ├── linear_features.pkl     # Feature names
-│   │   └── cutoff_date.txt         # Train/test split
+│   ├── ml_models/            # Model artifacts (generated after training)
 │   │
 │   └── management/commands/  # CLI commands
 │       ├── train_linear_model.py   # Model training
