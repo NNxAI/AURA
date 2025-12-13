@@ -3,7 +3,11 @@
 
 **AURA** is an AI powered predictive maintenance platform for industrial equipment, specifically designed for Industrial exhaust fan monitoring in phosphate mining operations.
 
+## ▶️ Demo
 
+[![AURA Demo](https://img.youtube.com/vi/l4eQ-mApxoY/hqdefault.jpg)](https://www.youtube.com/watch?v=l4eQ-mApxoY)
+
+Demo: AURA predictive maintenance platform — watch on YouTube
 
 ## 🏗️ Project Structure
 
@@ -233,6 +237,7 @@ docker compose down -v
 ## 📜 License
 
 MIT License - Built for OCP (Office Chérifien des Phosphates)
+
 
 
 
