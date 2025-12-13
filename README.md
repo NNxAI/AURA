@@ -20,14 +20,14 @@ AURA/
 │   │   ├── ml_models/              # Trained model artifacts (.pkl)
 │   │   ├── services/               # Prediction services
 │   │   └── utils/                  # Data cleaning utilities
-│   ├── OCP_Docs/            # OCP sensor documentation
+│   ├── tags_mapping.json    # Sensor column mapping configuration
 │   └── docker-compose.yml   # Full stack deployment
 ├── front_end/               # React/TypeScript dashboard
 │   ├── components/          # Reusable UI components
 │   ├── pages/               # Application pages
 │   └── utils/               # API client utilities
 ├── ARCHITECTURE.md          # System architecture documentation
-└── MODEL_EVOLUTION.md       # ML model development history
+└── docs/                    # Additional documentation
 ```
 
 ---
@@ -38,6 +38,67 @@ AURA/
 
 - **Docker** & **Docker Compose** (for backend)
 - **Node.js 18+** & **npm** (for frontend)
+- **Your own sensor dataset** (see [Data Format](#-data-format) section)
+
+---
+
+## 📊 Data Format
+
+AURA expects two data files to be placed in the `backend_maintenance/` directory:
+
+### 1. Sensor Data CSV (`Dataframemin.csv`)
+
+A CSV file with timestamped sensor readings. The columns should be mapped via `tags_mapping.json`.
+
+**Example structure:**
+
+```csv
+Date,307II546,307TI178A,307TI178B,307VI746A,307VI746B,307ZI717
+2024-01-15 08:00:00,45.2,52.3,58.1,2.1,2.4,75.0
+2024-01-15 08:01:00,45.8,52.5,58.3,2.2,2.5,75.5
+2024-01-15 08:02:00,46.1,52.8,58.6,2.3,2.6,76.0
+```
+
+**Required sensor fields (after mapping):**
+
+| Field | Description | Unit | Example Range |
+|-------|-------------|------|---------------|
+| `current_intensity` | Motor current draw | Amperes | 30-80 A |
+| `temperature_motor` | Motor temperature | °C | 40-90 °C |
+| `temperature_opposite` | Opposite side temperature | °C | 35-70 °C |
+| `vibration_motor` | Motor side vibration | mm/s | 0-10 mm/s |
+| `vibration_opposite` | Opposite side vibration | mm/s | 0-10 mm/s |
+| `opening_flaps` | Flap opening percentage | % | 0-100% |
+
+### 2. Failure Events Excel (`Suivi_des_arrets.xlsx`)
+
+An Excel file documenting historical equipment failures.
+
+**Required columns:**
+
+| Column | Description | Example |
+|--------|-------------|---------|
+| `Date de debut` | Failure start date | 2024-01-15 |
+| `Heure de debut` | Failure start time | 14:30 |
+| `Date de fin` | Failure end date | 2024-01-15 |
+| `Heure de fin` | Failure end time | 16:45 |
+| `Type d'arret` | Failure type (MM, MC, etc.) | MM |
+| `Déscription` | Description of the failure | Bearing replacement |
+
+### 3. Tags Mapping (`tags_mapping.json`)
+
+Configure column name mapping from your raw sensor data to AURA's expected field names:
+
+```json
+{
+    "YOUR_CURRENT_COLUMN": "current_intensity",
+    "YOUR_TEMP_MOTOR_COL": "temperature_motor",
+    "YOUR_VIB_MOTOR_COL": "vibration_motor",
+    "YOUR_TEMP_OPP_COL": "temperature_opposite",
+    "YOUR_VIB_OPP_COL": "vibration_opposite",
+    "YOUR_FLAPS_COL": "opening_flaps"
+}
+```
 
 ---
 
@@ -75,21 +136,45 @@ curl http://localhost:8000/api/status/
 
 ---
 
-## 2️⃣ Load Initial Data
+## 2️⃣ Apply Database Migrations
 
 ```bash
-# Ingest historical sensor data and failure events
-docker compose exec web python manage.py ingest_full_data
+# Run database migrations
+docker compose exec web python manage.py migrate
 ```
 
+---
+
+## 3️⃣ Load Initial Data
+
+```bash
+# Ingest historical sensor data and failure events (using default paths)
+docker compose exec web python manage.py ingest_full_data
+
+# OR specify custom file paths:
+docker compose exec web python manage.py ingest_full_data \
+    --sensors /path/to/your/sensor_data.csv \
+    --failures /path/to/your/failures.xlsx \
+    --mapping /path/to/your/tags_mapping.json
+```
+
+**Available arguments:**
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--sensors` | `Dataframemin.csv` | Path to sensor data CSV |
+| `--failures` | `Suivi_des_arrets.xlsx` | Path to failure events Excel |
+| `--mapping` | `tags_mapping.json` | Path to column mapping JSON |
+
 This command:
-- Loads sensor readings from `OCP_Docs/Capteur_CourrieA.xlsx`
-- Loads failure events from `Suivi_des_arrets.xlsx`
+- Loads sensor readings from your CSV file
+- Loads failure events from your Excel file
+- Cleans and validates the data
 - Prepares training data
 
 ---
 
-## 3️⃣ Train the ML Model
+## 4️⃣ Train the ML Model
 
 ```bash
 # Train the Linear (Logistic Regression) model
@@ -104,7 +189,7 @@ docker compose exec web python manage.py train_linear_model
 
 ---
 
-## 4️⃣ Frontend Setup
+## 5️⃣ Frontend Setup
 
 ```bash
 # Navigate to frontend directory
@@ -121,7 +206,7 @@ Frontend runs at: **http://localhost:5173**
 
 ---
 
-## 5️⃣ Real-Time Simulation
+## 6️⃣ Real-Time Simulation
 
 ```bash
 # Start streaming sensor data simulation
@@ -160,9 +245,9 @@ docker compose exec web python manage.py simulate_stream --speed 0.1
 
 | Command | Description |
 |---------|-------------|
-| `ingest_full_data` | Load sensor + failure data from Excel |
+| `ingest_full_data` | Load sensor + failure data (supports `--sensors`, `--failures`, `--mapping` args) |
 | `train_linear_model` | Train the predictive model |
-| `simulate_stream` | Stream test data in real-time |
+| `simulate_stream` | Stream test data in real-time (supports `--speed` arg) |
 | `incremental_retrain` | Retrain with new feedback |
 | `create_mock_model` | Generate placeholder model |
 | `get_sample_failure` | Extract sample failure event |
@@ -204,8 +289,8 @@ services:
 ## 📖 Additional Documentation
 
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** - System design & data flow
-- **[MODEL_EVOLUTION.md](./MODEL_EVOLUTION.md)** - ML model development history
 - **[LINEAR_MODEL_DOCUMENTATION.md](./backend_maintenance/LINEAR_MODEL_DOCUMENTATION.md)** - Detailed model specification
+- **[docs/](./docs/)** - Additional guides and explanations
 
 ---
 
@@ -236,7 +321,7 @@ docker compose down -v
 
 ## 📜 License
 
-MIT License - Built for OCP (Office Chérifien des Phosphates)
+MIT License
 
 
 

@@ -80,9 +80,9 @@ backend_maintenance/
 │       ├── ingest_full_data.py     # Data ingestion
 │       └── simulate_stream.py      # Real-time simulation
 │
-└── OCP_Docs/                 # Source data files
-    ├── Capteur_CourrieA.xlsx       # Sensor readings
-    └── Suivi_des_arrets.xlsx       # Failure history
+├── tags_mapping.json         # Column mapping configuration
+├── Dataframemin.csv          # Sensor data (user-provided)
+└── Suivi_des_arrets.xlsx     # Failure history (user-provided)
 ```
 
 ---
