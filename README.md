@@ -9,6 +9,8 @@
 
 Demo: AURA predictive maintenance platform — watch on YouTube
 
+> **Note:** The demo was trained on proprietary OCP (Office Chérifien des Phosphates) sensor data. The HR/personnel page displays randomly generated placeholder data — no real individuals are represented.
+
 ## 🏗️ Project Structure
 
 ```
