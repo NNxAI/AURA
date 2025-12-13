@@ -262,15 +262,16 @@ docker compose exec web python manage.py simulate_stream --speed 0.1
 
 ### Environment Variables
 
-Create `.env` in `backend_maintenance/`:
+Set the API key before starting Docker:
 
-```env
-DEBUG=True
-SECRET_KEY=your-secret-key
-DATABASE_URL=postgres://aura:aura@db:5432/aura
-REDIS_URL=redis://redis:6379/0
-GEMINI_API_KEY=your-gemini-key  # For AI diagnostics
+```bash
+export OPENROUTER_API_KEY=your-openrouter-api-key
+docker compose up --build -d
 ```
+
+Or edit `docker-compose.yml` directly and replace `${OPENROUTER_API_KEY:-your-api-key-here}` with your key.
+
+> **Note:** The `OPENROUTER_API_KEY` is required for the AI assistant feature. Get one at [openrouter.ai](https://openrouter.ai/).
 
 ### Docker Compose Services
 
