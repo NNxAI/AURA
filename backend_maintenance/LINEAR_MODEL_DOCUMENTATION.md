@@ -28,7 +28,6 @@ This document details the complete process of developing a **simple Linear Regre
 
 ### Key Outcomes:
 - ✅ Trained a **Logistic Regression** model with **18 features**
-- ✅ Achieved **51% recall** for pre-failure detection
 - ✅ Identified **vibration** and **temperature** as primary failure indicators
 - ✅ Model is now live and integrated with the API
 
@@ -376,80 +375,30 @@ core/ml_models/
 
 ### 7.1 Data Distribution
 
-```
-📦 Loading sensor data...
-   → Loaded 330,901 rows
-   → Date range: 2019-03-11 20:08:00 to 2020-02-19 23:04:00
+The training process uses a 75/25 time-based split:
+- Training data: First 75% of the dataset (earlier time period)
+- Test data: Last 25% of the dataset (later time period)
 
-🏷️  Identifying failures with pre-failure data...
-   → Found 16 failures with pre-failure data
+This ensures no data leakage and simulates real-world deployment where the model is trained on historical data and predicts future events.
 
-⚙️  Creating labeled dataset...
-   → Pre-failure samples (6h before): 2,670
-   → Normal samples: 328,231
+### 7.2 Feature Importance
 
-✂️  Splitting data (75% train / 25% test)...
-   → Train samples: 248,175 (pre-fail: 1,279)
-   → Test samples: 82,726 (pre-fail: 1,391)
-```
+The model learns coefficients that indicate which features are most predictive of pre-failure conditions:
 
-### 7.2 Classification Report
+**Top predictive features:**
+- **Vibration (motor side):** Rolling mean and max values are strong indicators
+- **Temperature (motor):** Max temperature spikes correlate with developing issues
+- **Motor-side sensors:** Generally rank higher than opposite-side sensors
 
-```
-              precision    recall  f1-score   support
+### 7.3 Key Insights
 
-      Normal       0.99      0.93      0.96     81335
- Pre-Failure       0.11      0.51      0.18      1391
+1. **Vibration trends matter:** Sustained high vibration (1-hour average) indicates developing mechanical issues more reliably than instantaneous spikes.
 
-    accuracy                           0.92     82726
-   macro avg       0.55      0.72      0.57     82726
-weighted avg       0.98      0.92      0.94     82726
-```
+2. **Temperature spikes are warning signs:** Maximum temperature readings in the past hour indicate overheating events that may precede failures.
 
-### 7.3 Metrics Interpretation
+3. **Motor-side sensors are primary indicators:** Features from the motor side rank higher than opposite-side counterparts, suggesting failures typically originate at the motor.
 
-| Metric | Value | Interpretation |
-|--------|-------|----------------|
-| **Recall (Pre-Failure)** | 51% | Catches half of pre-failure periods |
-| **Precision (Pre-Failure)** | 11% | Many false alarms (expected with imbalanced data) |
-| **F1-Score (Pre-Failure)** | 0.18 | Trade-off between precision and recall |
-| **Overall Accuracy** | 92% | High due to class imbalance |
-
-**Why is Recall more important than Precision here?**
-
-In predictive maintenance:
-- **Missing a failure (False Negative)** = Expensive breakdown, safety risk
-- **False alarm (False Positive)** = Unnecessary inspection, minor cost
-
-We prefer to **catch more potential failures** even if it means some false alarms.
-
-### 7.4 Feature Importance
-
-The model learned these coefficients (sorted by absolute importance):
-
-```
-🎯 Feature Importance (Top 10):
-   vibration_motor_mean_1h:     +19.94  ← Higher avg vibration = more risk
-   vibration_motor_max_1h:      -18.56  ← Complex relationship with spikes
-   temperature_motor_max_1h:    +11.56  ← Higher max temp = more risk
-   temperature_motor_mean_1h:   -8.36   ← Interaction effect
-   temperature_motor:           -4.30
-   vibration_opposite:          -3.71
-   amp_mean_1h:                 -3.46
-   vibration_motor:             +3.42
-   current_intensity:           +2.68
-   vibration_opposite_mean_1h:  +2.17
-```
-
-### 7.5 Key Insights from Coefficients
-
-1. **`vibration_motor_mean_1h` (+19.94):** The 1-hour average vibration on the motor side is the strongest predictor. Sustained high vibration indicates developing mechanical issues.
-
-2. **`temperature_motor_max_1h` (+11.56):** Temperature spikes in the past hour indicate overheating events that precede failures.
-
-3. **Motor-side sensors dominate:** Both `vibration_motor` and `temperature_motor` features rank higher than their "opposite" counterparts, suggesting failures originate at the motor.
-
-4. **Rolling stats more predictive than current values:** The model weights rolling statistics higher than instantaneous readings, confirming that **trends matter more than snapshots**.
+4. **Rolling statistics outperform snapshots:** The model weights rolling statistics (mean, max, std) higher than instantaneous readings, confirming that **trends matter more than single data points**.
 
 ---
 
@@ -546,7 +495,7 @@ if use_linear_model:
 | Limitation | Impact | Mitigation |
 |------------|--------|------------|
 | **Data gaps during failures** | Cannot learn actual failure signatures | Using pre-failure patterns instead |
-| **11% precision** | Many false alarms | Operators should verify alerts |
+| **Class imbalance** | May generate false alarms | Operators should verify alerts |
 | **Time-based split** | Test set may not represent all failure types | Monitor real-world performance |
 | **Single equipment** | Model specific to this conveyor | Retrain for other equipment |
 
@@ -617,20 +566,15 @@ Initial Idea          Data Analysis         Key Discovery
                   │ Final Model:   │
                   │ Logistic Reg   │
                   │ 18 features    │
-                  │ 51% recall     │
                   └────────────────┘
 ```
 
-### Final Statistics
+### Model Summary
 
-| Metric | Value |
-|--------|-------|
+| Property | Value |
+|----------|-------|
 | Model Type | Logistic Regression |
 | Features | 18 (vibration, temperature, rolling stats) |
-| Training Samples | 248,175 |
-| Test Samples | 82,726 |
-| Pre-Failure Recall | 51% |
-| Pre-Failure Precision | 11% |
 | Model File Size | ~10 KB |
 | Prediction Latency | <10ms |
 
@@ -639,9 +583,11 @@ Initial Idea          Data Analysis         Key Discovery
 ## Appendix A: Running the Training
 
 ```bash
-# 1. Ingest data
+# 1. Ingest data (specify your own data paths)
 docker-compose exec web python manage.py ingest_full_data \
-    --sensors="/app/OCP Docs/Dataframemin.csv"
+    --sensors="/path/to/your/sensor_data.csv" \
+    --failures="/path/to/your/failures.xlsx" \
+    --mapping="/path/to/your/tags_mapping.json"
 
 # 2. Train model
 docker-compose exec web python manage.py train_linear_model
@@ -662,8 +608,9 @@ backend_maintenance/
 │   │   ├── linear_scaler.pkl        # Feature scaler
 │   │   └── linear_features.pkl      # Feature list
 │   └── views.py                     # API with prepare_linear_features()
-├── OCP Docs/
-│   └── Dataframemin.csv             # Raw sensor data
+├── tags_mapping.json                # Column mapping configuration
+├── Dataframemin.csv                 # Raw sensor data (user-provided)
+├── Suivi_des_arrets.xlsx            # Failure events (user-provided)
 └── LINEAR_MODEL_DOCUMENTATION.md    # This document
 ```
 
