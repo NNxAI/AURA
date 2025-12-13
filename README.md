@@ -1,6 +1,6 @@
 # AURA - Automated Unified Risk Analysis
 
-**AURA** is a predictive maintenance platform for industrial equipment, specifically designed for Industrial exhaust fan monitoring in phosphate mining operations.
+**AURA** is an AI powered predictive maintenance platform for industrial equipment, specifically designed for Industrial exhaust fan monitoring in phosphate mining operations.
 
 ## 🏗️ Project Structure
 
@@ -230,4 +230,5 @@ docker compose down -v
 ## 📜 License
 
 MIT License - Built for OCP (Office Chérifien des Phosphates)
+
 
