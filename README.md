@@ -5,6 +5,8 @@
 
 > 🏆 This project was built during **PHOS4CODE**, a hackathon organized by [OCP Group](https://www.ocpgroup.ma/) and [1337 Coding School](https://1337.ma/).
 
+> ⚠️ **Project Status:** This is a hackathon prototype demonstrating the architecture of a predictive maintenance system. The ML model accuracy depends on training data quality and may require tuning for production use.
+
 ## ▶️ Demo
 
 [![AURA Demo](https://img.youtube.com/vi/l4eQ-mApxoY/hqdefault.jpg)](https://www.youtube.com/watch?v=l4eQ-mApxoY)
