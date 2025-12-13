@@ -1,6 +1,9 @@
-# AURA - Anomaly Understanding & Risk Assessment
+<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/e162772a-6c0c-4171-9937-3b7cfb7a6b2c" />
+
 
 **AURA** is an AI powered predictive maintenance platform for industrial equipment, specifically designed for Industrial exhaust fan monitoring in phosphate mining operations.
+
+
 
 ## 🏗️ Project Structure
 
@@ -230,6 +233,7 @@ docker compose down -v
 ## 📜 License
 
 MIT License - Built for OCP (Office Chérifien des Phosphates)
+
 
 
 
