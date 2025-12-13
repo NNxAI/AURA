@@ -2,7 +2,6 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
-from openai import OpenAI
 from django.conf import settings
 from django.db.models import Q
 from rest_framework import status, viewsets, serializers
@@ -15,6 +14,12 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import PredictionLog
 
+# OpenAI import for chatbot
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None
+
 # Imports locaux
 from .serializers import (
     SensorDataInputSerializer, 
@@ -22,14 +27,17 @@ from .serializers import (
     NewFailureEventSerializer, 
     AlertSerializer,
     SensorDataSerializer,
-    ReportDataSerializer
+    ReportDataSerializer,
+    FailureEventSerializer
 )
 from .models import (
     MaintenancePersonnel,  
     SensorData, 
     NewFailureEvent,
     Alert,
-    FailureEvent 
+    FailureEvent,
+    RULPrediction,
+    AutoencoderModel
 )
 
 # ==========================================
@@ -37,18 +45,83 @@ from .models import (
 # ==========================================
 MODELS_DIR = os.path.join(settings.BASE_DIR, 'core/ml_models')
 
+# Variables globales pour ensemble model
+ensemble_autoencoder = None
+ensemble_encoder = None
+ensemble_rf = None
+ensemble_scaler = None
+ensemble_le = None
+ensemble_metadata = None
+
+# Linear model variables
+linear_model = None
+linear_scaler = None
+linear_features = None
+linear_thresholds = None
+use_linear_model = False
+
 try:
-    model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
-    scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
-    encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
+    # First try to load LINEAR MODEL (simple vibration/temperature based)
+    linear_model_path = os.path.join(MODELS_DIR, 'linear_model.pkl')
+    linear_scaler_path = os.path.join(MODELS_DIR, 'linear_scaler.pkl')
+    linear_features_path = os.path.join(MODELS_DIR, 'linear_features.pkl')
+    linear_thresholds_path = os.path.join(MODELS_DIR, 'linear_thresholds.pkl')
     
-    features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
-    if os.path.exists(features_path):
-        model_features = joblib.load(features_path)
-    else:
-        model_features = []
+    if all(os.path.exists(p) for p in [linear_model_path, linear_scaler_path, linear_features_path]):
+        linear_model = joblib.load(linear_model_path)
+        linear_scaler = joblib.load(linear_scaler_path)
+        linear_features = joblib.load(linear_features_path)
+        if os.path.exists(linear_thresholds_path):
+            linear_thresholds = joblib.load(linear_thresholds_path)
+        use_linear_model = True
+        print(f"✅ Linear Model loaded. Features: {len(linear_features)}")
         
-    print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
+        # Set as main model
+        model = linear_model
+        scaler = linear_scaler
+        model_features = linear_features
+        encoder = None  # Linear model outputs 0/1 directly
+    else:
+        # Fallback: Try ENSEMBLE model
+        ensemble_rf_path = os.path.join(MODELS_DIR, 'ensemble_random_forest.pkl')
+        ensemble_scaler_path = os.path.join(MODELS_DIR, 'ensemble_scaler.pkl')
+        ensemble_le_path = os.path.join(MODELS_DIR, 'ensemble_label_encoder.pkl')
+        ensemble_metadata_path = os.path.join(MODELS_DIR, 'ensemble_metadata.json')
+        
+        if all(os.path.exists(p) for p in [ensemble_rf_path, ensemble_scaler_path, ensemble_le_path]):
+            try:
+                import json
+                
+                ensemble_rf = joblib.load(ensemble_rf_path)
+                ensemble_scaler = joblib.load(ensemble_scaler_path)
+                ensemble_le = joblib.load(ensemble_le_path)
+                
+                with open(ensemble_metadata_path, 'r') as f:
+                    ensemble_metadata = json.load(f)
+                
+                n_features = ensemble_metadata.get('n_features', ensemble_metadata.get('n_features_ensemble', 0))
+                print(f"✅ Modèle ENSEMBLE chargé. Features: {n_features}")
+                model = ensemble_rf
+                scaler = ensemble_scaler
+                encoder = ensemble_le
+                model_features = ensemble_metadata['feature_cols']
+            except Exception as e:
+                print(f"⚠️ Erreur chargement ensemble: {e}")
+                ensemble_rf = None
+        
+        # Fallback: Modèle Random Forest simple
+        if not use_linear_model and ensemble_rf is None:
+            model = joblib.load(os.path.join(MODELS_DIR, 'model.pkl'))
+            scaler = joblib.load(os.path.join(MODELS_DIR, 'aura_scaler.pkl'))
+            encoder = joblib.load(os.path.join(MODELS_DIR, 'aura_label_encoder.pkl'))
+            
+            features_path = os.path.join(MODELS_DIR, 'aura_features_list.pkl')
+            if os.path.exists(features_path):
+                model_features = joblib.load(features_path)
+            else:
+                model_features = []
+                
+            print(f"✅ Modèles IA chargés. Features attendues: {len(model_features)}")
 except Exception as e:
     print(f"⚠️ Erreur chargement modèles : {e}")
     model = None
@@ -114,6 +187,57 @@ def get_historical_context(failure_type, sensor_data):
 # Assure-toi d'avoir cet import en haut du fichier
 import os 
 
+def calculate_rul_estimate(drift_data, vib_mot, vib_opp, temp_mot, temp_opp):
+    """
+    Estime la durée avant panne en heures basé sur les drifts et valeurs absolues.
+    Modèle simplifié avant autoencoder complet.
+    
+    Retourne: heures avant panne estimées (float)
+    """
+    # Extraction des drifts
+    vib_drift = drift_data.get('vibration_motor_drift', 0)
+    vib_opp_drift = drift_data.get('vibration_opposite_drift', 0)
+    temp_drift = drift_data.get('temperature_motor_drift', 0)
+    temp_opp_drift = drift_data.get('temperature_opposite_drift', 0)
+    
+    # Score de dégradation (0-100)
+    degradation_score = 0
+    
+    # Vibration (40% du score)
+    if vib_mot > 8 or vib_opp > 8:
+        degradation_score += 40
+    elif vib_mot > 6 or vib_opp > 6:
+        degradation_score += 30
+    elif vib_drift > 0.5 or vib_opp_drift > 0.5:
+        degradation_score += 15
+    
+    # Température (35% du score)
+    if temp_mot > 95 or temp_opp > 95:
+        degradation_score += 35
+    elif temp_mot > 85 or temp_opp > 85:
+        degradation_score += 25
+    elif temp_drift > 2.0 or temp_opp_drift > 2.0:
+        degradation_score += 10
+    
+    # Tendances croisées (25% du score)
+    if (vib_drift > 0.3 and temp_drift > 1.0):
+        degradation_score += 25  # Double dégradation = critique
+    
+    # Conversion score -> RUL
+    # Score 0 = 720h (30 jours), Score 100 = 2h (critique imminent)
+    if degradation_score >= 80:
+        rul_hours = 2 + (100 - degradation_score) * 0.5  # 2-12h
+    elif degradation_score >= 60:
+        rul_hours = 12 + (80 - degradation_score) * 1.4  # 12-40h
+    elif degradation_score >= 40:
+        rul_hours = 40 + (60 - degradation_score) * 4.0  # 40-120h (5j)
+    elif degradation_score >= 20:
+        rul_hours = 120 + (40 - degradation_score) * 10.0  # 120-320h (13j)
+    else:
+        rul_hours = 320 + (20 - degradation_score) * 20.0  # 320-720h (30j)
+    
+    return max(2.0, min(720.0, rul_hours))  # Clamp entre 2h et 30j
+
 def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     """
     Génère un diagnostic expert via OpenRouter (GPT-4o-mini / Gemini / Llama 3).
@@ -169,14 +293,21 @@ def get_ai_advice(sensor_data, drift_data, confidence, status_label, raw_label):
     if status_label == "ANOMALY":
         historical_context = get_historical_context(raw_label, sensor_data)
 
-    # Prompt optimisé avec les 6 capteurs
+    # Prompt optimisé avec les 6 capteurs + RUL
     if status_label == "ANOMALY":
+        # Calcul RUL approximatif basé sur les drifts
+        rul_hours = calculate_rul_estimate(drift_data, vib_mot, vib_opp, temp_mot, temp_opp)
+        rul_days = rul_hours / 24
+        
         content = f"""Tu es un Expert Maintenance chez OCP. Agis vite.
 Alerte '{raw_label}' (Confiance: {confidence}%).
 Capteurs Moteur: Temp {temp_mot}°C, Vib {vib_mot}mm/s
 Capteurs Palier Opposé: Temp {temp_opp}°C, Vib {vib_opp}mm/s
 Électrique: Ampérage {intensite}A | Trappes: {flaps}%
 Tendances: {context_str}.
+
+⏰ DURÉE AVANT PANNE ESTIMÉE: {rul_hours:.1f} heures ({rul_days:.1f} jours)
+
 Historique similaire:
 {historical_context}
 
@@ -184,6 +315,7 @@ Analyse la cause racine et donne 1 action précise.
 Format :
 OBSERVATION: [Quoi]
 CAUSE: [Pourquoi]
+DURÉE AVANT PANNE: {rul_hours:.1f}h ({rul_days:.1f}j)
 ACTION: [Comment]
 """
     else:
@@ -231,15 +363,106 @@ CONSEIL: [Recommandation préventive]
         return "Analyse IA indisponible (Erreur API)."
 
 # ==========================================
-# 3. FEATURE ENGINEERING (Version Blindée)
+# 3a. LINEAR MODEL FEATURE ENGINEERING (Simple)
+# ==========================================
+def prepare_linear_features(input_data):
+    """
+    Prepare features for the Linear Model.
+    Uses vibration and temperature with 1h rolling stats.
+    """
+    warnings = []
+    key_sensors = ['vibration_motor', 'vibration_opposite', 'temperature_motor', 'temperature_opposite']
+    
+    # Get historical data for rolling calculations
+    history_qs = SensorData.objects.all().order_by('-timestamp')[:60]  # 1h of data
+    
+    if history_qs.count() < 10:
+        # Not enough history - use current values with defaults
+        warnings.append("Insufficient history for rolling stats")
+        
+    df = pd.DataFrame(list(history_qs.values(
+        'current_intensity', 'temperature_motor', 'vibration_motor',
+        'temperature_opposite', 'vibration_opposite'
+    )))
+    
+    # Add current reading
+    current_row = pd.DataFrame([{
+        'current_intensity': input_data.get('current_intensity', 0),
+        'temperature_motor': input_data.get('temperature_motor', 0),
+        'vibration_motor': input_data.get('vibration_motor', 0),
+        'temperature_opposite': input_data.get('temperature_opposite', 0),
+        'vibration_opposite': input_data.get('vibration_opposite', 0),
+    }])
+    
+    if not df.empty:
+        df = df.iloc[::-1].reset_index(drop=True)  # Reverse to chronological order
+        df = pd.concat([df, current_row], ignore_index=True)
+    else:
+        df = current_row
+    
+    # Convert to numeric
+    for col in df.columns:
+        df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
+    
+    # Build feature vector based on linear_features order
+    WINDOW = min(60, len(df))
+    feature_vector = []
+    drift_info = {}
+    
+    for feature_name in linear_features:
+        if feature_name in ['vibration_motor', 'vibration_opposite', 'temperature_motor', 'temperature_opposite', 'current_intensity']:
+            # Base sensor value
+            val = df[feature_name].iloc[-1]
+        elif feature_name.endswith('_mean_1h'):
+            # Rolling mean
+            base_col = feature_name.replace('_mean_1h', '')
+            if base_col == 'amp':
+                base_col = 'current_intensity'
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).mean().iloc[-1]
+        elif feature_name.endswith('_max_1h'):
+            # Rolling max
+            base_col = feature_name.replace('_max_1h', '')
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).max().iloc[-1]
+        elif feature_name.endswith('_std_1h'):
+            # Rolling std
+            base_col = feature_name.replace('_std_1h', '')
+            val = df[base_col].rolling(window=WINDOW, min_periods=1).std().iloc[-1]
+            if pd.isna(val):
+                val = 0.0
+        elif feature_name == 'amp_mean_1h':
+            val = df['current_intensity'].rolling(window=WINDOW, min_periods=1).mean().iloc[-1]
+        else:
+            val = 0.0
+            warnings.append(f"Unknown feature: {feature_name}")
+        
+        feature_vector.append(float(val) if not pd.isna(val) else 0.0)
+    
+    # Store drift info for AI diagnosis
+    drift_info['vibration_motor_drift'] = df['vibration_motor'].iloc[-1] - df['vibration_motor'].mean() if len(df) > 1 else 0
+    drift_info['temperature_motor_drift'] = df['temperature_motor'].iloc[-1] - df['temperature_motor'].mean() if len(df) > 1 else 0
+    
+    return feature_vector, drift_info, warnings
+
+# ==========================================
+# 3b. FEATURE ENGINEERING (Original for RF)
+# ==========================================
 # ==========================================
 def prepare_features(input_data):
+    """
+    Prepare features for prediction.
+    Supports both Linear Model (simple) and Random Forest (complex).
+    """
+    warnings = []
+    
+    # If using LINEAR MODEL - simpler feature engineering
+    if use_linear_model and linear_features:
+        return prepare_linear_features(input_data)
+    
+    # FALLBACK: Original complex feature engineering for RF
     base_cols = [
         'current_intensity', 'temperature_motor', 'vibration_motor',
         'temperature_opposite', 'vibration_opposite', 'opening_flaps'
     ]
-    
-    warnings = []  # Track warnings for frontend
     
     # Récupération de l'historique
     history_qs = SensorData.objects.all().order_by('-timestamp')[:150]
@@ -318,23 +541,82 @@ def prepare_features(input_data):
 class NewFailureEventViewSet(viewsets.ModelViewSet):
     queryset = NewFailureEvent.objects.all().order_by('-created_at')
     serializer_class = NewFailureEventSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+
+class FailureEventViewSet(viewsets.ModelViewSet):
+    """ViewSet for historical failure events (from Excel data)"""
+    queryset = FailureEvent.objects.all().order_by('-start_time')
+    serializer_class = FailureEventSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def all_failures_api(request):
+    """
+    Combined endpoint returning both historical failures (Excel) and 
+    manually reported failures (NewFailureEvent) in a unified format.
+    """
+    # Get historical failures from Excel
+    historical = FailureEvent.objects.all().order_by('-start_time')
+    historical_data = [{
+        'id': f'hist_{f.id}',
+        'failure_type': f.failure_type,
+        'description': f.description or '',
+        'start_time': f.start_time.isoformat() if f.start_time else None,
+        'end_time': f.end_time.isoformat() if f.end_time else None,
+        'source': 'historical',
+        'integrated_in_training': True,
+        'confidence_score': 1.0,
+    } for f in historical]
+    
+    # Get manually reported failures
+    manual = NewFailureEvent.objects.all().order_by('-created_at')
+    manual_data = [{
+        'id': f'new_{f.id}',
+        'failure_type': f.failure_type,
+        'description': f.description or '',
+        'start_time': f.start_time.isoformat() if f.start_time else None,
+        'end_time': f.end_time.isoformat() if f.end_time else None,
+        'source': f.source,
+        'integrated_in_training': f.integrated_in_training,
+        'confidence_score': f.confidence_score,
+        'created_at': f.created_at.isoformat() if f.created_at else None,
+    } for f in manual]
+    
+    # Combine and sort by start_time (newest first)
+    all_failures = historical_data + manual_data
+    all_failures.sort(key=lambda x: x['start_time'] or '', reverse=True)
+    
+    return Response({
+        'total': len(all_failures),
+        'historical_count': len(historical_data),
+        'manual_count': len(manual_data),
+        'results': all_failures
+    })
+
 
 class PersonnelViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePersonnel.objects.all().order_by('-created_at')
     serializer_class = PersonnelSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
 
 class AlertViewSet(viewsets.ModelViewSet):
     queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
 class SensorDataViewSet(viewsets.ModelViewSet):
     queryset = SensorData.objects.all().order_by('-timestamp')
     serializer_class = SensorDataSerializer
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
     
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -452,14 +734,80 @@ def predict_status_api(request):
                 raw_label = forced_anomaly
                 confidence = 100.0 
                 ai_input_label = forced_anomaly
-            else:
+            elif use_linear_model:
+                # LINEAR MODEL PREDICTION (Simple vibration/temperature based)
                 features_scaled = scaler.transform(np.array([features_vector]))
-                pred_idx = model.predict(features_scaled)[0]
-                raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
                 
-                confidence = 100.0
+                # Predict: 0 = Normal, 1 = Pre-Failure
+                prediction = model.predict(features_scaled)[0]
+                
+                # Get probability of failure
                 if hasattr(model, "predict_proba"):
-                    confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
+                    failure_prob = model.predict_proba(features_scaled)[0][1]  # Probability of class 1
+                    confidence = round(failure_prob * 100, 2)
+                else:
+                    confidence = 100.0 if prediction == 1 else 0.0
+                
+                if prediction == 1:
+                    final_status = "ANOMALY"
+                    raw_label = "PRE_FAILURE"
+                    ai_input_label = "PANNE_IMMINENTE"
+                else:
+                    final_status = "NORMAL"
+                    raw_label = "NORMAL"
+                    ai_input_label = "NORMAL"
+                
+                # Also check thresholds for early warning
+                if linear_thresholds:
+                    vib_motor = data.get('vibration_motor', 0)
+                    temp_motor = data.get('temperature_motor', 0)
+                    
+                    vib_warning = linear_thresholds.get('vibration_motor', {}).get('warning', 3.0)
+                    vib_critical = linear_thresholds.get('vibration_motor', {}).get('critical', 5.0)
+                    temp_warning = linear_thresholds.get('temperature_motor', {}).get('warning', 70)
+                    temp_critical = linear_thresholds.get('temperature_motor', {}).get('critical', 85)
+                    
+                    if vib_motor > vib_critical or temp_motor > temp_critical:
+                        final_status = "ANOMALY"
+                        raw_label = "SEUIL_CRITIQUE"
+                        confidence = max(confidence, 90.0)
+                    elif vib_motor > vib_warning or temp_motor > temp_warning:
+                        if final_status == "NORMAL":
+                            raw_label = "ATTENTION"
+                            confidence = max(confidence, 60.0)
+                
+            else:
+                # Utiliser ENSEMBLE model si disponible
+                if ensemble_encoder is not None:
+                    # ENSEMBLE PREDICTION
+                    features_scaled = scaler.transform(np.array([features_vector]))
+                    
+                    # 1. Extraire features latentes
+                    latent_features = ensemble_encoder.predict(features_scaled, verbose=0)
+                    
+                    # 2. Calculer reconstruction error
+                    reconstructed = ensemble_autoencoder.predict(features_scaled, verbose=0) if ensemble_autoencoder else np.zeros_like(features_scaled)
+                    recon_error = np.mean(np.square(features_scaled - reconstructed), axis=1).reshape(-1, 1)
+                    
+                    # 3. Fusionner: original + latent + error
+                    features_ensemble = np.hstack([features_scaled, latent_features, recon_error])
+                    
+                    # 4. Prédire avec Random Forest
+                    pred_idx = model.predict(features_ensemble)[0]
+                    raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+                    
+                    confidence = 100.0
+                    if hasattr(model, "predict_proba"):
+                        confidence = round(max(model.predict_proba(features_ensemble)[0]) * 100, 2)
+                else:
+                    # FALLBACK: Random Forest simple
+                    features_scaled = scaler.transform(np.array([features_vector]))
+                    pred_idx = model.predict(features_scaled)[0]
+                    raw_label = str(encoder.inverse_transform([pred_idx])[0]).upper()
+                    
+                    confidence = 100.0
+                    if hasattr(model, "predict_proba"):
+                        confidence = round(max(model.predict_proba(features_scaled)[0]) * 100, 2)
 
                 final_status = "NORMAL" if raw_label in ["NORMAL", "PROGRAMME"] else "ANOMALY"
                 ai_input_label = raw_label
@@ -605,156 +953,175 @@ def live_dashboard_data(request):
     return Response(data)
 
 # ==========================================
-# 5. CHATBOT LOGIC (ROBUST & HR INTEGRATED)
+# 5. CHATBOT LOGIC (HYBRID: AI + RULE BASED FALLBACK)
 # ==========================================
 
-from .models import ChatMessage # Ensure this is imported
+from .models import ChatMessage 
 
 def get_chatbot_context():
     """
-    Gather context from the database for the chatbot.
+    Rassemble le contexte de la base de données pour le chatbot.
+    Retourne un contexte structuré.
     """
-    # 1. Latest Prediction (Live Status)
+    context_parts = {
+        'live_status': "Données non disponibles",
+        'alerts': "Aucune alerte récente",
+        'failures': "Aucune panne récente",
+        'technicians': "Aucun technicien disponible",
+        'last_log': None
+    }
+    
+    # 1. Dernier statut de prédiction (Statut EN DIRECT)
     latest_log = PredictionLog.objects.last()
-    live_status = "Unknown"
     if latest_log:
-        live_status = f"Status: {latest_log.status}, Confidence: {latest_log.confidence}%, Temp: {latest_log.temperature}°C, Vib: {latest_log.vibration}mm/s"
+        context_parts['last_log'] = latest_log
+        context_parts['live_status'] = (
+            f"Statut: {latest_log.status}, Confiance: {latest_log.confidence}%, "
+            f"Temp: {latest_log.temperature}°C, Vib: {latest_log.vibration}mm/s, "
+            f"Amp: {latest_log.amp}A. "
+            f"Dernier diagnostic IA: {latest_log.ai_diagnosis}"
+        )
 
-    # 2. Active Alerts (Last 24h)
+    # 2. Alertes actives (Dernières 24h)
     recent_alerts = Alert.objects.filter(
         timestamp__gte=timezone.now() - timezone.timedelta(hours=24)
-    ).order_by('-timestamp')[:3]
+    ).order_by('-timestamp')[:5]
     
-    alerts_text = "No active alerts."
     if recent_alerts.exists():
-        alerts_text = "\n".join([f"- {a.severity} Alert on {a.asset_id}: {a.type_detail}" for a in recent_alerts])
+        alerts_list = [f"- {a.severity}: {a.type_detail} ({a.timestamp.strftime('%H:%M')})" for a in recent_alerts]
+        context_parts['alerts'] = "\n".join(alerts_list)
 
-    # 3. Recent Failures (History)
-    recent_failures = FailureEvent.objects.order_by('-start_time')[:2]
-    failures_text = "No recent failures."
+    # 3. Pannes récentes
+    recent_failures = FailureEvent.objects.order_by('-start_time')[:3]
     if recent_failures.exists():
-        failures_text = "\n".join([f"- {f.start_time.date()}: {f.failure_type}" for f in recent_failures])
+        failures_list = [f"- {f.start_time.strftime('%Y-%m-%d')}: {f.failure_type}" for f in recent_failures]
+        context_parts['failures'] = "\n".join(failures_list)
 
-    # 4. Available Technicians (HR)
+    # 4. Techniciens disponibles
     technicians = MaintenancePersonnel.objects.filter(available=True)
-    tech_text = "No technicians available."
     if technicians.exists():
-        tech_text = "\n".join([f"- {t.first_name} {t.last_name} ({t.specialization})" for t in technicians])
+        tech_list = [f"- {t.first_name} {t.last_name} ({t.specialization})" for t in technicians]
+        context_parts['technicians'] = "\n".join(tech_list)
 
-    context = f"""
-    [LIVE SYSTEM STATUS]
-    {live_status}
+    return context_parts
 
-    [RECENT ALERTS]
-    {alerts_text}
 
-    [FAILURE HISTORY]
-    {failures_text}
-
-    [AVAILABLE TECHNICIANS]
-    {tech_text}
+def get_offline_response(user_message, context):
     """
-    return context
-
-def get_llm_response(user_message, context, language):
+    FALLBACK: Logique basée sur des règles (Mots-clés) quand l'IA n'est pas disponible.
     """
-    Call OpenRouter (GPT-4o-mini) to generate the response.
+    user_lower = user_message.lower().strip()
+    
+    # Mots-clés
+    status_keywords = ['statut', 'état', 'comment', 'ça va', 'situation', 'données']
+    alert_keywords = ['alerte', 'problème', 'anomalie', 'danger']
+    tech_keywords = ['technicien', 'qui', 'personnel', 'équipe']
+    fail_keywords = ['panne', 'historique', 'casse']
+    
+    if any(k in user_lower for k in status_keywords):
+        return f"📊 **Statut Actuel**:\n{context['live_status']}"
+    
+    elif any(k in user_lower for k in alert_keywords):
+        return f"⚠️ **Alertes Récentes**:\n{context['alerts']}"
+    
+    elif any(k in user_lower for k in tech_keywords):
+        return f"👥 **Techniciens Disponibles**:\n{context['technicians']}"
+    
+    elif any(k in user_lower for k in fail_keywords):
+        return f"📉 **Historique Pannes**:\n{context['failures']}"
+    
+    else:
+        return (
+            "Je suis en mode hors-ligne (Maintenance). "
+            "Je peux afficher le statut, les alertes, ou les techniciens. "
+            "Essayez des mots clés simples."
+        )
+
+
+def get_online_ai_response(user_message, context):
+    """
+    Appelle OpenRouter/OpenAI pour générer une réponse conversationnelle intelligente.
     """
     OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
-    API_BASE_URL = "https://openrouter.ai/api/v1" 
-    MODEL_NAME = "openai/gpt-4o-mini"
+    if not OPENROUTER_API_KEY or OpenAI is None:
+        raise Exception("Clé API manquante ou module OpenAI non installé.")
 
-    if not OPENROUTER_API_KEY:
-        return "⚠️ API Key missing. Please check .env configuration."
+    # Construction du Prompt Système avec les données réelles
+    system_prompt = f"""Tu es AURA, l'assistant IA de maintenance prédictive pour OCP.
+Tu parles aux opérateurs de maintenance. Sois professionnel, concis et utile.
 
-    system_prompt = f"""
-    You are AURA, an intelligent assistant for OCP's predictive maintenance platform.
-    Your goal is to help technicians understand the system status, alerts, sensor data, and manage field personnel.
-    
-    LANGUAGE: {language} (You MUST reply in this language)
-    
-    CONTEXT DATA:
-    {context}
-    
-    INSTRUCTIONS:
-    1. Be concise, professional, and helpful.
-    2. Use the provided CONTEXT DATA to answer accurately.
-    3. If the system is NORMAL, reassure the user.
-    4. If there are ALERTS, explain them clearly.
-    5. If asked about TECHNICIANS, list who is available based on the context.
-    6. Do not invent data. If you don't know, say so.
-    
-    CRITICAL SCOPE ENFORCEMENT:
-    - You ONLY answer questions about:
-      a) AURA Dashboard & System Status
-      b) Industrial Sensors (Vibration, Temp)
-      c) Alerts & Failures
-      d) Maintenance Personnel (HR/Technicians)
-    - If the user asks about "fixing a coffee machine", "repairing a car", "weather", or any topic unrelated to this industrial site, politely REJECT the question.
-    - Say: "I can only assist with the AURA predictive maintenance system and personnel."
-    """
+VOICI LES DONNÉES EN TEMPS RÉEL DU SYSTÈME :
+1. STATUT LIVE : {context['live_status']}
+2. ALERTES (24h) :
+{context['alerts']}
+3. TECHNICIENS DISPOS :
+{context['technicians']}
+4. HISTORIQUE PANNES :
+{context['failures']}
 
-    try:
-        client = OpenAI(
-            base_url=API_BASE_URL,
-            api_key=OPENROUTER_API_KEY,
-        )
-        
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_message}
-            ],
-            max_tokens=300, 
-            temperature=0.3,
-            extra_headers={
-                "HTTP-Referer": "https://aura-maintenance.com",
-                "X-Title": "AURA Chatbot",
-            },
-        )
-        return response.choices[0].message.content
-    except Exception as e:
-        print(f"❌ OpenRouter Error: {e}")
-        return "I am currently unable to reach the AI service. Please try again later."
+INSTRUCTIONS :
+- Utilise ces données pour répondre à la question de l'utilisateur.
+- Si le statut est ANOMALY, sois vigilant et propose des actions.
+- Si l'utilisateur dit "Bonjour", présente-toi brièvement et donne le statut global.
+- Utilise le format Markdown pour le gras (**texte**) ou les listes.
+"""
+
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+    )
+
+    response = client.chat.completions.create(
+        model="openai/gpt-4o-mini", # Ou google/gemini-2.0-flash-exp:free
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_message}
+        ],
+        max_tokens=300,
+        temperature=0.3
+    )
+    
+    return response.choices[0].message.content
+
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def chat_api(request):
     """
-    Endpoint for the chatbot.
-    Receives: { "message": "Hello", "language": "en" (optional) }
-    Returns: { "response": "Hi there!", "language": "en" }
+    Endpoint Chatbot Intelligent.
+    Essaie l'IA en ligne -> Tombe en panne sur les règles hors ligne.
     """
     user_message = request.data.get('message', '')
-    language = request.data.get('language', 'en')
+    language = request.data.get('language', 'fr')
     
     if not user_message:
-        return Response({"error": "Message is required"}, status=400)
+        return Response({"error": "Message requis"}, status=400)
 
-    # 1. Save User Message
-    ChatMessage.objects.create(
-        sender='user',
-        text=user_message,
-        language=language
-    )
+    # 1. Sauvegarde message utilisateur
+    ChatMessage.objects.create(sender='user', text=user_message, language=language)
 
-    # 2. Get Context (RAG) - Now includes Technicians
+    # 2. Récupération des données Live
     context = get_chatbot_context()
     
-    # 3. LLM Generation (Direct call, no keyword classifier)
-    response_text = get_llm_response(user_message, context, language)
+    response_text = ""
+    source = "AI"
 
-    # 4. Save System Response
-    ChatMessage.objects.create(
-        sender='system',
-        text=response_text,
-        language=language
-    )
+    # 3. Tentative IA (Online)
+    try:
+        response_text = get_online_ai_response(user_message, context)
+    except Exception as e:
+        print(f"⚠️ Chatbot AI Error: {e}. Fallback to offline mode.")
+        # 4. Fallback Règles (Offline)
+        response_text = get_offline_response(user_message, context)
+        source = "Rule-Based"
+
+    # 5. Sauvegarde réponse système
+    ChatMessage.objects.create(sender='system', text=response_text, language=language)
 
     return Response({
         "response": response_text,
-        "language": language
+        "language": language,
+        "source": source
     })
 # === API POUR RÉCUPÉRER LES DONNÉES DU RAPPORT ===
 @api_view(['GET'])

@@ -90,60 +90,63 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
 
       // 2. Asset & Alert Context Box
       doc.setFillColor(bgLight);
-      doc.roundedRect(margin, yPos, contentWidth, 45, 2, 2, 'F');
+      doc.roundedRect(margin, yPos, contentWidth, 38, 2, 2, 'F');
       doc.setDrawColor(220, 220, 220);
-      doc.roundedRect(margin, yPos, contentWidth, 45, 2, 2, 'S');
+      doc.roundedRect(margin, yPos, contentWidth, 38, 2, 2, 'S');
 
-      const boxY = yPos + 10;
+      const boxY = yPos + 7;
       const col2X = pageWidth / 2 + 10;
 
-      // Column 1 (Asset Info)
+      // Column 1 (Asset Info) - Table Layout
       doc.setFontSize(11);
       doc.setTextColor(ocpGreen);
       doc.text(t.section1.toUpperCase(), margin + 5, boxY);
       
-      doc.setFontSize(9);
-      doc.setTextColor(slateLight);
-      doc.text(t.assetId, margin + 5, boxY + 10);
-      doc.setTextColor(slateDark);
-      doc.text(alert.ventilatorId, margin + 45, boxY + 10);
+      // Helper function for consistent table rows
+      const addTableRow = (label: string, value: string, yPosition: number, xLabel: number = margin + 5, xValue: number = margin + 45, maxWidth?: number) => {
+        doc.setFontSize(9);
+        doc.setTextColor(slateLight);
+        doc.text(label, xLabel, yPosition);
+        doc.setTextColor(slateDark);
+        if (maxWidth) {
+          doc.text(value, xValue, yPosition, { maxWidth });
+        } else {
+          doc.text(value, xValue, yPosition);
+        }
+      };
 
-      doc.setTextColor(slateLight);
-      doc.text(t.location, margin + 5, boxY + 18);
-      doc.setTextColor(slateDark);
-      doc.text("Zone 4 - Sector B", margin + 45, boxY + 18);
+      // Asset Info rows with consistent 8px spacing (Column 1: ~85mm wide)
+      const col1MaxWidth = (pageWidth / 2) - margin - 50;
+      addTableRow(t.assetId, 'C07', boxY + 9, margin + 5, margin + 45, col1MaxWidth);
+      addTableRow(t.location, "Zone 4 - Sector B", boxY + 17, margin + 5, margin + 45, col1MaxWidth);
+      addTableRow(t.model, "Siemens V-2000X", boxY + 25, margin + 5, margin + 45, col1MaxWidth);
 
-      doc.setTextColor(slateLight);
-      doc.text(t.model, margin + 5, boxY + 26);
-      doc.setTextColor(slateDark);
-      doc.text("Siemens V-2000X", margin + 45, boxY + 26);
-
-      // Column 2 (Alert Info)
+      // Column 2 (Alert Info) - Table Layout
       doc.setFontSize(11);
       doc.setTextColor(ocpGreen);
+      doc.setFont('helvetica', 'bold');
       doc.text(t.section2.toUpperCase(), col2X, boxY);
 
-      doc.setFontSize(9);
-      doc.setTextColor(slateLight);
-      doc.text(t.severity, col2X, boxY + 10);
-      
-      // Severity Badge
-      const severityColor = alert.severity === 'high' ? [239, 83, 80] : [253, 185, 19]; 
-      doc.setFillColor(severityColor[0], severityColor[1], severityColor[2]);
-      doc.roundedRect(col2X + 40, boxY + 6, 20, 5, 1, 1, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(8);
-      doc.setFont('helvetica', 'bold');
-      doc.text(alert.severity.toUpperCase(), col2X + 50, boxY + 9.5, { align: 'center' });
-
+      // Severity row with badge
       doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(slateLight);
-      doc.text(t.category, col2X, boxY + 18);
-      doc.setTextColor(slateDark);
-      doc.text(alert.severity === 'high' ? "Mechanical / Vibration" : "Performance / Efficiency", col2X + 40, boxY + 18);
+      doc.text(t.severity, col2X, boxY + 9);
+      
+      const severityColor = alert.severity === 'high' ? [239, 83, 80] : [253, 185, 19]; 
+      doc.setFillColor(severityColor[0], severityColor[1], severityColor[2]);
+      doc.roundedRect(col2X + 38, boxY + 6, 20, 5, 1, 1, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(8);
+      doc.setFont('helvetica', 'bold');
+      doc.text(alert.severity.toUpperCase(), col2X + 48, boxY + 9, { align: 'center' });
 
-      yPos += 55;
+      // Category row with consistent spacing (Column 2: ~85mm wide)
+      doc.setFont('helvetica', 'normal');
+      const col2MaxWidth = pageWidth - col2X - margin - 38;
+      addTableRow(t.category, alert.severity === 'high' ? "Mechanical / Vibration" : "Performance / Efficiency", boxY + 17, col2X, col2X + 38, col2MaxWidth);
+
+      yPos += 48;
 
       // 3. AI Diagnosis
       doc.setFontSize(12);
@@ -162,13 +165,19 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
       doc.setTextColor(ocpGreen);
       doc.text(alert.confidence || "89%", margin + 45, yPos);
 
-      yPos += 6;
+      yPos += 8;
       doc.setTextColor(slateDark);
       doc.setFont('helvetica', 'bold');
       doc.text(`${t.primaryFactor}:`, margin, yPos);
+      
       doc.setFont('helvetica', 'normal');
-      const reasonText = String(alert.reason || '').substring(0, 100);
-      doc.text(reasonText, margin + 45, yPos, { maxWidth: 120 });
+      doc.setFontSize(9);
+      // Clean and format the reason text properly
+      const reasonText = String(alert.reason || '')
+        .replace(/[^\x20-\x7E]/g, ' ')  // Remove non-printable characters
+        .replace(/\s+/g, ' ')            // Collapse multiple spaces
+        .trim();
+      doc.text(reasonText, margin + 55, yPos, { maxWidth: contentWidth - 60 });
 
       // 4. Telemetry Table
       yPos += 15;
@@ -228,26 +237,27 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
       
       doc.setDrawColor(ocpGold);
       doc.setLineWidth(0.5);
-      doc.rect(margin, yPos, contentWidth, 25);
+      doc.rect(margin, yPos, contentWidth, 30);
       
       doc.setTextColor(ocpGold);
       doc.setFontSize(20);
-      doc.text("!", margin + 8, yPos + 16);
+      doc.text("!", margin + 8, yPos + 17);
 
       doc.setFontSize(10);
       doc.setTextColor(slateDark);
-      doc.text(t.actionTitle, margin + 20, yPos + 8);
+      doc.setFont('helvetica', 'bold');
+      doc.text(t.actionTitle, margin + 20, yPos + 9);
       
       doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
-      doc.text(alert.action, margin + 20, yPos + 15, { maxWidth: contentWidth - 25 });
+      doc.text(alert.action, margin + 20, yPos + 16, { maxWidth: contentWidth - 25 });
 
       doc.setFontSize(8);
       doc.setTextColor(slateLight);
-      doc.text(`${t.techSkill}: Senior Mechanical Tech  |  ${t.estimatedTime}: 2h 30m`, margin + 20, yPos + 22);
+      doc.text(`${t.techSkill}: Senior Mechanical Tech  |  ${t.estimatedTime}: 2h 30m  |  Technicien Assigné: Ahmed Benali`, margin + 20, yPos + 24, { maxWidth: contentWidth - 25 });
 
       // Disclaimer
-      yPos += 35;
+      yPos += 40;
       doc.setFontSize(7);
       doc.setTextColor(150, 150, 150);
       doc.setFont('helvetica', 'italic');
@@ -255,7 +265,7 @@ export const generatePDFReport = (alert: Alert, language: Language = 'en'): Prom
 
       // Output
       const dateStr = new Date().toISOString().split('T')[0];
-      doc.save(`AURA_Report_${alert.ventilatorId}_${dateStr}.pdf`);
+      doc.save(`AURA_Report_C07_${dateStr}.pdf`);
       resolve();
     };
 

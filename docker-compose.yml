@@ -1,0 +1,107 @@
+services:
+  # 1. Base de Données PostgreSQL
+  db:
+    image: postgres:15-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+    networks:
+      - aura_network
+
+  # 2. Redis
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - aura_network
+
+  # 3. Backend Django avec WebSocket
+  backend:
+    build: ./backend_maintenance
+    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
+    volumes:
+      - ./backend_maintenance:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - OPENROUTER_API_KEY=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
+    depends_on:
+      - db
+      - redis
+    networks:
+      - aura_network
+
+  # 4. Celery Worker
+  celery_worker:
+    build: ./backend_maintenance
+    command: celery -A config worker --loglevel=info
+    volumes:
+      - ./backend_maintenance:/app
+    depends_on:
+      - redis
+      - db
+      - backend
+    environment:
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    networks:
+      - aura_network
+
+  # 5. Celery Beat
+  celery_beat:
+    build: ./backend_maintenance
+    command: celery -A config beat --loglevel=info
+    volumes:
+      - ./backend_maintenance:/app
+    depends_on:
+      - redis
+      - db
+      - backend
+    environment:
+      - DB_ENGINE=django.db.backends.postgresql
+      - POSTGRES_DB=aura_db
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_password
+      - POSTGRES_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    networks:
+      - aura_network
+
+  # 6. Frontend React avec Vite
+  frontend:
+    build: ./front_end
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./front_end:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - aura_network
+
+volumes:
+  postgres_data:
+
+networks:
+  aura_network:
+    driver: bridge

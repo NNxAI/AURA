@@ -1,24 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  History, 
   Plus, 
   Edit, 
   Trash2, 
   X, 
-  Save, 
   Search, 
   AlertCircle, 
-  FileText, 
-  Clock,
-  MoreHorizontal,
-  Filter,
-  ChevronRight,
-  Home,
-  Settings as SettingsIcon,
-  Upload
+  Upload,
+  Database,
+  FileSpreadsheet
 } from 'lucide-react';
 import Toast from '../components/Toast';
-import { Table } from '../components/Table';
 
 interface BreakdownEvent {
   id: string;
@@ -26,6 +18,9 @@ interface BreakdownEvent {
   description: string;
   start_time: string;
   end_time: string;
+  source: 'historical' | 'manual' | 'auto';
+  integrated_in_training: boolean;
+  confidence_score: number;
 }
 
 const BreakdownHistory = () => {
@@ -85,11 +80,11 @@ const BreakdownHistory = () => {
 
   const fetchBreakdowns = async () => {
     try {
-      const response = await fetch('http://localhost:8000/api/failures/');
+      const response = await fetch('http://localhost:8000/api/all-failures/');
       if (!response.ok) throw new Error('Failed to fetch');
       const data = await response.json();
-      setBreakdowns(data);
-      setFilteredBreakdowns(data);
+      setBreakdowns(data.results || []);
+      setFilteredBreakdowns(data.results || []);
     } catch (error) {
       console.error('Error fetching breakdowns:', error);
       setToast({ message: 'Erreur lors du chargement des données', type: 'error' });
@@ -111,6 +106,28 @@ const BreakdownHistory = () => {
       default:
         return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
     }
+  };
+
+  const getSourceBadge = (source: string) => {
+    if (source === 'historical') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+          <FileSpreadsheet size={12} />
+          Excel
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
+        <Database size={12} />
+        Manuel
+      </span>
+    );
+  };
+
+  // Check if breakdown can be edited (only manual ones)
+  const canEditBreakdown = (breakdown: BreakdownEvent) => {
+    return breakdown.source !== 'historical';
   };
 
   const handleAdd = () => {
@@ -206,8 +223,11 @@ const BreakdownHistory = () => {
       return;
     }
 
+    // Extract the real ID from the prefixed format (e.g., "new_123" -> "123")
+    const realId = editingBreakdown.id.replace(/^(new_|hist_)/, '');
+
     try {
-      const response = await fetch(`http://localhost:8000/api/failures/${editingBreakdown.id}/`, {
+      const response = await fetch(`http://localhost:8000/api/failures/${realId}/`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -233,8 +253,11 @@ const BreakdownHistory = () => {
   const confirmDelete = async () => {
     if (!deletingId) return;
 
+    // Extract the real ID from the prefixed format (e.g., "new_123" -> "123")
+    const realId = deletingId.replace(/^(new_|hist_)/, '');
+
     try {
-      const response = await fetch(`http://localhost:8000/api/failures/${deletingId}/`, {
+      const response = await fetch(`http://localhost:8000/api/failures/${realId}/`, {
         method: 'DELETE'
       });
 
@@ -318,6 +341,9 @@ const BreakdownHistory = () => {
                     Type
                   </th>
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                    Source
+                  </th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                     Description
                   </th>
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
@@ -334,7 +360,7 @@ const BreakdownHistory = () => {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
                 {filteredBreakdowns.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-6 py-16 text-center">
+                    <td colSpan={6} className="px-6 py-16 text-center">
                       <div className="flex flex-col items-center">
                         <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center mb-4">
                           <AlertCircle size={32} className="text-slate-400 dark:text-slate-500" />
@@ -361,8 +387,11 @@ const BreakdownHistory = () => {
                           {breakdown.failure_type}
                         </span>
                       </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {getSourceBadge(breakdown.source)}
+                      </td>
                       <td className="px-6 py-4">
-                        <span className="text-sm font-medium text-slate-900 dark:text-white">
+                        <span className="text-sm font-medium text-slate-900 dark:text-white line-clamp-2">
                           {breakdown.description || '-'}
                         </span>
                       </td>
@@ -377,22 +406,30 @@ const BreakdownHistory = () => {
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            onClick={() => handleEdit(breakdown)}
-                            className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-md text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-all"
-                            title="Modifier"
-                          >
-                            <Edit size={16} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(breakdown.id)}
-                            className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-all"
-                            title="Supprimer"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
+                        {canEditBreakdown(breakdown) ? (
+                          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              onClick={() => handleEdit(breakdown)}
+                              className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-md text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-all"
+                              title="Modifier"
+                            >
+                              <Edit size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(breakdown.id)}
+                              className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-all"
+                              title="Supprimer"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-end">
+                            <span className="text-xs text-slate-400 dark:text-slate-500 italic">
+                              Lecture seule
+                            </span>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))

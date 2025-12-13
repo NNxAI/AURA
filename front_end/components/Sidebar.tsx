@@ -53,15 +53,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, language }) => {
       <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
         
         <NavLink 
-          to="/" 
-          onClick={onClose}
-          className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all ${isActive ? activeClass : inactiveClass}`}
-        >
-          <LayoutDashboard size={18} />
-          <span>{t.dashboard}</span>
-        </NavLink>
-
-        <NavLink 
           to="/timeline" 
           onClick={onClose}
           className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all ${isActive ? activeClass : inactiveClass}`}
